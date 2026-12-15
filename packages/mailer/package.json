@@ -1,0 +1,8 @@
+{
+  "name": "@coldfire/mailer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mailer adapter over providers with test-mode wrapper",
+  "main": "src/index.js"
+}

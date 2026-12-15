@@ -1,0 +1,36 @@
+# Local development only. Do not use these passwords in production.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: coldfire
+      POSTGRES_PASSWORD: coldfire
+      POSTGRES_DB: coldfire
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - coldfire_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coldfire -d coldfire"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - coldfire_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  coldfire_pg:
+  coldfire_redis:

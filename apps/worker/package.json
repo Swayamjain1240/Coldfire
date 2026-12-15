@@ -1,0 +1,11 @@
+{
+  "name": "@coldfire/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Coldfire background worker: AI writing, send, follow-up, IMAP polling",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  }
+}

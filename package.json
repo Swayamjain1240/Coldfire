@@ -1,0 +1,23 @@
+{
+  "name": "coldfire",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Coldfire: bulk personalized outreach app",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @coldfire/web",
+    "build": "npm run build --workspace @coldfire/web",
+    "start": "npm run start --workspace @coldfire/web",
+    "worker": "npm run start --workspace @coldfire/worker",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "node --test",
+    "secrets": "bash scripts/check-secrets.sh"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

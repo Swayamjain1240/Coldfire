@@ -1,0 +1,8 @@
+{
+  "name": "@coldfire/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Prisma schema and client for Coldfire",
+  "main": "src/client.js"
+}
