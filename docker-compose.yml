@@ -1,4 +1,5 @@
 # Local development only. Do not use these passwords in production.
+# Postgres uses host port 5433 so it does not clash with a local Postgres install.
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,7 +9,7 @@ services:
       POSTGRES_PASSWORD: coldfire
       POSTGRES_DB: coldfire
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - coldfire_pg:/var/lib/postgresql/data
     healthcheck:

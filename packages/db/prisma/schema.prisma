@@ -1,0 +1,237 @@
+// Coldfire database schema.
+// Source of truth for users, campaigns, contacts, messages, events and safety lists.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum CampaignStatus {
+  DRAFT
+  APPROVED
+  SCHEDULED
+  SENDING
+  PAUSED
+  COMPLETED
+  STOPPED
+}
+
+enum ContactStatus {
+  PENDING
+  VALID
+  REMOVED
+}
+
+enum MessageStatus {
+  DRAFT
+  APPROVED
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  OPENED
+  REPLIED
+  STOPPED
+  BOUNCED
+  FAILED
+}
+
+enum EventType {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  OPENED
+  REPLIED
+  BOUNCED
+  COMPLAINED
+  FAILED
+  STOPPED
+  PAUSED
+}
+
+enum SuppressionReason {
+  UNSUBSCRIBED
+  BOUNCED
+  COMPLAINED
+  MANUAL
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  name          String
+  passwordHash  String
+  role          Role     @default(USER)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions        Session[]
+  senderProfile   SenderProfile?
+  campaigns       Campaign[]
+  messages        Message[]
+  suppressionList SuppressionEntry[]
+  mailboxes       Mailbox[]
+  auditLogs       AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model SenderProfile {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  fullName         String
+  roleTitle        String?
+  company          String?
+  introText        String
+  resumeStorageKey String?
+  resumeFileName   String?
+  resumeSizeBytes  Int?
+  postalAddress    String
+  optOutLine       String   @default("Reply STOP to opt out.")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Campaign {
+  id                  String         @id @default(uuid())
+  userId              String
+  name                String
+  status              CampaignStatus @default(DRAFT)
+  dailyLimit          Int            @default(25)
+  gapMinSeconds       Int            @default(120)
+  gapMaxSeconds       Int            @default(300)
+  perDomainGapSeconds Int            @default(60)
+  warmup              Boolean        @default(true)
+  pausedReason        String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contacts Contact[]
+  messages Message[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Contact {
+  id            String        @id @default(uuid())
+  campaignId    String
+  email         String
+  name          String?
+  company       String?
+  status        ContactStatus @default(PENDING)
+  removedReason String?
+  createdAt     DateTime      @default(now())
+
+  campaign Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([campaignId, email])
+  @@index([campaignId, status])
+}
+
+model Message {
+  id                String        @id @default(uuid())
+  campaignId        String
+  contactId         String
+  userId            String
+  subject           String
+  body              String
+  status            MessageStatus @default(DRAFT)
+  scheduledAt       DateTime?
+  sentAt            DateTime?
+  providerMessageId String?
+  idempotencyKey    String        @unique
+  attempts          Int           @default(0)
+  lastError         String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events   Event[]
+
+  @@index([campaignId, status])
+  @@index([userId, status])
+  @@index([status, scheduledAt])
+  @@index([providerMessageId])
+}
+
+model Event {
+  id        String    @id @default(uuid())
+  messageId String
+  type      EventType
+  meta      Json?
+  createdAt DateTime  @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([type, createdAt])
+}
+
+model SuppressionEntry {
+  id        String            @id @default(uuid())
+  userId    String
+  email     String
+  reason    SuppressionReason
+  createdAt DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, email])
+}
+
+model Mailbox {
+  id                String    @id @default(uuid())
+  userId            String
+  email             String
+  imapHost          String
+  imapPort          Int       @default(993)
+  encryptedPassword String
+  lastPolledAt      DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, email])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}
