@@ -1,0 +1,82 @@
+# Phase 1: Setup guide
+
+Phase 1 goal: one repo that runs locally, clear env names, local Postgres and Redis, and a list of accounts you must create.
+
+## What is in place
+
+- npm workspaces: `apps/web`, `apps/worker`, `packages/db`, `packages/core`, `packages/mailer`, `packages/ai`.
+- `apps/web`: Next.js 16 (JavaScript), React 19, Tailwind CSS 4, ESLint. Runs on `http://127.0.0.1:3000`.
+- `apps/worker`: Node 22 JavaScript entry point (placeholder until Phase 4).
+- Packages: `@coldfire/core`, `@coldfire/db`, `@coldfire/mailer`, `@coldfire/ai` (placeholders, filled in later phases).
+- `docker-compose.yml`: local Postgres 16 and Redis 7 on `127.0.0.1` only. Dev passwords only.
+- `.env.example`: every env var name with safe local defaults. No real secrets.
+- `package-lock.json`: pinned dependency versions.
+
+## Local setup
+
+Needs: Node 22+, npm 10+, Docker Desktop.
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Create your env file
+cp .env.example .env
+
+# 3. Fill values in .env
+#    SESSION_SECRET: openssl rand -hex 32
+#    ENCRYPTION_KEY: openssl rand -base64 32
+
+# 4. Start local Postgres + Redis
+docker compose up -d
+
+# 5. Start the web app on http://127.0.0.1:3000
+npm run dev
+
+# 6. In another terminal: start the worker
+npm run worker
+
+# Checks
+npm run lint
+npm run build
+npm run test
+npm run secrets
+```
+
+## Accounts and external APIs
+
+No external API is called in Phase 1. Postgres and Redis run locally in Docker. Create the accounts below before the phase that needs them. Never paste keys into chat or commit them. Put them in `.env` only.
+
+| Provider | Purpose | Key name to create | Env var(s) | Used in | Needed by |
+|---|---|---|---|---|---|
+| Resend | Send campaign mail | Coldfire API key | `RESEND_API_KEY`, `MAIL_FROM`, `EMAIL_WEBHOOK_SECRET` | worker (send), web (`/api/webhooks/mail`) | Phase 5 |
+| OpenAI (or Gemini / Claude) | Write personal drafts | API key | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | worker only | Phase 6 |
+| Domain + DNS | Sender domain, SPF, DKIM, DMARC | none (DNS records) | none (domain in `MAIL_FROM`, `APP_URL` in prod) | DNS gate screen in web, mail auth | Phase 5 / 8 |
+| Managed Postgres (Neon or Supabase) | Production database | DB connection string | `DATABASE_URL` | web + worker | before deploy |
+| Managed Redis (Upstash or Railway) | Production queue | Redis URL | `REDIS_URL` | web + worker | before deploy |
+| S3 storage (Cloudflare R2 or AWS S3) | Resume PDF storage | Access key + secret | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | web only | Phase 3 |
+| Mailbox with IMAP | Read replies (app password) | App password | `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD` | worker only | Phase 7 |
+
+Rules for keys:
+- `SESSION_SECRET` and `ENCRYPTION_KEY` are random values you generate. Never reuse them across environments.
+- Provider keys never go in `NEXT_PUBLIC_*` vars or in client code.
+- `MAIL_TEST_MODE=true` stays on until a real domain is warm. With test mode on, all mail goes to `TEST_INBOX`.
+- Provider keys are used only in the worker and the webhook route. The web app does not send mail.
+
+## Phase 1 verification
+
+| Check | Result |
+|---|---|
+| `npm install` | Pass. 0 vulnerabilities. |
+| `npm run lint` | Pass. |
+| `npm run build` | Pass. Routes: `/`, `/_not-found`. |
+| `npm run dev` + HTTP GET `/` | Pass. `200`, title `Coldfire`, on `127.0.0.1:3000`. |
+| `npm run worker` | Pass. Prints placeholder line and exits 0. |
+| `docker compose config -q` | Pass. Compose file is valid. |
+| `bash scripts/check-secrets.sh` | Pass. Clean. |
+
+## Not done in Phase 1 (needs you)
+
+- Create the accounts and put real keys in `.env` (only `.env.example` is committed).
+- Buy or pick the sender domain and add DNS records. Start warm-up early.
+- Run `docker compose up -d` for the first time (needs Docker Desktop running).

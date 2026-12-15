@@ -2,7 +2,7 @@
 
 Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses and upload your resume. The agent writes one personal mail per contact and sends them slowly and safely. A dashboard shows sent, delivered, opened, replied and bounced mail.
 
-**Status:** design phase done. Application not built yet.
+**Status:** Phase 1 done (monorepo scaffold runs locally). Phase 2 (database, app skeleton, auth) starts next. No mail is sent.
 
 ## Design docs
 
@@ -11,8 +11,26 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 - [Architecture diagram](docs/coldfire_architecture.png)
 - [Engineering and security standards](docs/ENGINEERING_STANDARDS.md)
 - [ADR 0001: Security and quality baseline](docs/adr/0001-security-and-quality-baseline.md)
+- [Phase 1 setup guide and account checklist](docs/PHASE_1_SETUP.md)
+- [Build progress](docs/BUILD_PROGRESS.md)
 
-## Regenerate the docs
+## Local setup
+
+Needs Node 22+, npm 10+ and Docker Desktop.
+
+```bash
+npm install
+cp .env.example .env     # fill values in .env
+docker compose up -d     # local Postgres + Redis
+npm run dev              # http://127.0.0.1:3000
+npm run worker           # in a second terminal
+```
+
+Checks: `npm run lint`, `npm run build`, `npm test`, `npm run secrets`.
+
+Env var names and the account list are in [docs/PHASE_1_SETUP.md](docs/PHASE_1_SETUP.md) and `.env.example`. Never commit `.env`.
+
+## Regenerate the design docs
 
 ```bash
 python scripts/make_diagrams.py
@@ -27,12 +45,24 @@ bash scripts/check-secrets.sh
 
 This scans tracked files and full git history for secret patterns and private file names.
 
-## Planned stack
+## Repo layout
 
-- Next.js (JavaScript only) + Tailwind CSS
+```
+apps/web          Next.js 16 (JavaScript) + Tailwind CSS 4
+apps/worker       Node.js worker (queues arrive in Phase 4)
+packages/db       Prisma schema + client (Phase 2)
+packages/core     shared pure rules: states, limits, cleaner, validators
+packages/mailer   provider adapter with test-mode wrapper (Phase 5)
+packages/ai       AI writer, prompts, checker (Phase 6)
+scripts/          design doc builders and secret scan
+docs/             design PDF, standards, ADRs, progress
+```
+
+## Stack (JavaScript only)
+
+- Next.js (App Router) + Tailwind CSS
 - Node.js worker + BullMQ queue
-- Postgres database
-- Redis
+- Postgres (Prisma) + Redis
 - Mailer adapter (Resend first, then Postmark or Amazon SES)
 - IMAP reply poller (`imapflow`)
 - One AI chat API for writing mail
