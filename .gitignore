@@ -1,0 +1,25 @@
+# dependencies
+node_modules/
+
+# builds
+.next/
+out/
+dist/
+build/
+
+# env and secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# logs and temp
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# local tools
+.freebuff/
+__pycache__/
+*.pyc
