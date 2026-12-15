@@ -9,6 +9,8 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 - [Architecture and System Design (PDF)](docs/Coldfire_Architecture_and_System_Design.pdf)
 - [Workflow diagram](docs/coldfire_workflow.png)
 - [Architecture diagram](docs/coldfire_architecture.png)
+- [Engineering and security standards](docs/ENGINEERING_STANDARDS.md)
+- [ADR 0001: Security and quality baseline](docs/adr/0001-security-and-quality-baseline.md)
 
 ## Regenerate the docs
 
@@ -16,6 +18,14 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 python scripts/make_diagrams.py
 python scripts/make_pdf.py
 ```
+
+## Before each push
+
+```bash
+bash scripts/check-secrets.sh
+```
+
+This scans tracked files and full git history for secret patterns and private file names.
 
 ## Planned stack
 
