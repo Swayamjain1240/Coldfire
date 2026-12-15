@@ -68,14 +68,19 @@ export function route(handler, options = {}) {
 }
 
 // Read a JSON body with a content-type check and a size cap.
-export async function readJson(request) {
+export async function readJson(request, { maxBytes = MAX_JSON_BYTES } = {}) {
   const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
   if (!contentType.startsWith("application/json")) {
     throw new AppError(ERROR_CODES.VALIDATION_FAILED, "Send a JSON request body.");
   }
 
+  const declared = Number(request.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new AppError(ERROR_CODES.PAYLOAD_TOO_LARGE, "Request body is too large.");
+  }
+
   const raw = await request.text();
-  if (new TextEncoder().encode(raw).length > MAX_JSON_BYTES) {
+  if (new TextEncoder().encode(raw).length > maxBytes) {
     throw new AppError(ERROR_CODES.PAYLOAD_TOO_LARGE, "Request body is too large.");
   }
   if (!raw) {

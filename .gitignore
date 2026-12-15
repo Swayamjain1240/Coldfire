@@ -19,6 +19,9 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
+# local data (dev resume storage, temp uploads)
+.data/
+
 # local tools
 .freebuff/
 __pycache__/
