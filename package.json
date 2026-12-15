@@ -18,6 +18,7 @@
     "lint": "npm run lint --workspaces --if-present",
     "test": "node --test",
     "smoke:auth": "bash scripts/smoke-auth.sh",
+    "smoke:phase3": "bash scripts/smoke-phase3.sh",
     "secrets": "bash scripts/check-secrets.sh"
   },
   "engines": {

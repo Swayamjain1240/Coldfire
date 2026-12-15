@@ -2,7 +2,7 @@
 
 Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses and upload your resume. The agent writes one personal mail per contact and sends them slowly and safely. A dashboard shows sent, delivered, opened, replied and bounced mail.
 
-**Status:** Phase 2 done (database, app skeleton, secure auth). Phase 3 (sender profile, campaign import and cleaner) starts next. No mail is sent yet.
+**Status:** Phase 3 done (sender profile, resume upload, campaigns and import cleaner). Phase 4 (queue, worker and safety limits in test mode) starts next. No mail is sent yet.
 
 ## Design docs
 
@@ -13,6 +13,7 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 - [ADR 0001: Security and quality baseline](docs/adr/0001-security-and-quality-baseline.md)
 - [Phase 1 setup guide and account checklist](docs/PHASE_1_SETUP.md)
 - [Phase 2 auth and security design](docs/PHASE_2_AUTH.md)
+- [Phase 3 profile, campaign and import cleaner](docs/PHASE_3_CAMPAIGNS.md)
 - [Build progress](docs/BUILD_PROGRESS.md)
 
 ## Local setup
@@ -35,6 +36,7 @@ npm run lint
 npm test                 # unit tests
 npm run build
 npm run smoke:auth       # 37 auth/security checks against the dev server
+npm run smoke:phase3     # 59 profile/campaign/import checks
 npm run secrets          # scan tree + git history for secrets
 ```
 
@@ -51,15 +53,15 @@ python scripts/make_pdf.py
 
 ```
 apps/web          Next.js 16 (JavaScript) + Tailwind CSS 4
-  src/app         screens: /, /signin, /signup, /dashboard + API routes
+  src/app         screens: /, /signin, /signup, /dashboard, /profile, /campaigns + API routes
   src/proxy.js    route guard, nonce CSP, CSRF cookie, CORS allow list
-  src/lib         env, session, csrf, rate limit, password, audit, api helper
+  src/lib         env, session, csrf, rate limit, password, audit, api helper, storage
 apps/worker       Node.js worker (queues arrive in Phase 4)
 packages/db       Prisma schema + client + migrations
-packages/core     shared pure rules: states, limits, validators, http helpers
+packages/core     shared pure rules: states, limits, validators, cleaner, http helpers
 packages/mailer   provider adapter with test-mode wrapper (Phase 5)
 packages/ai       AI writer, prompts, checker (Phase 6)
-scripts/          design doc builders, secret scan, auth smoke test
+scripts/          design doc builders, secret scan, auth and Phase 3 smoke tests
 docs/             design PDF, standards, ADRs, phase docs, progress
 ```
 

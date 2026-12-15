@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@coldfire/db";
 import { requireUser } from "@/lib/session";
 
@@ -5,13 +6,15 @@ export const metadata = { title: "Dashboard - Coldfire" };
 
 const NEXT_STEPS = [
   {
-    phase: "Next",
+    phase: "Step 1",
     title: "Sender profile",
+    href: "/profile",
     text: "Add your name, intro, resume and legal footer.",
   },
   {
-    phase: "Then",
+    phase: "Step 2",
     title: "Campaign and clean report",
+    href: "/campaigns",
     text: "Paste 1000+ emails and get a clean list.",
   },
   {
@@ -103,7 +106,16 @@ export default async function DashboardPage() {
                   {step.phase}
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-medium">{step.title}</p>
+                  {step.href ? (
+                    <Link
+                      href={step.href}
+                      className="text-sm font-medium text-slate-100 hover:text-orange-300"
+                    >
+                      {step.title}
+                    </Link>
+                  ) : (
+                    <p className="text-sm font-medium">{step.title}</p>
+                  )}
                   <p className="text-xs text-slate-400">{step.text}</p>
                 </div>
               </li>

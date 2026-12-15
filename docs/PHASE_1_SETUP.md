@@ -73,6 +73,12 @@ Rules for keys:
 - Auth, sessions and dashboard are live. Design and limits: [PHASE_2_AUTH.md](PHASE_2_AUTH.md).
 - Run `npm run db:migrate` after pulling, to apply new migrations.
 
+## Update after Phase 3
+
+- Profile, resume upload, campaigns and import cleaner are live. Details: [PHASE_3_CAMPAIGNS.md](PHASE_3_CAMPAIGNS.md).
+- Resume upload currently uses a private local folder (`.data/resumes`, gitignored) in development. The S3/R2 driver is still waiting for the user's `S3_*` keys. No external API is called yet.
+- Run `npm run smoke:phase3` (dev server running) for 59 Phase 3 checks.
+
 ## Phase 1 verification
 
 | Check | Result |

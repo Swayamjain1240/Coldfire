@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NavLinks from "@/components/app/NavLinks";
 import SignOutButton from "@/components/app/SignOutButton";
 import { requireUser } from "@/lib/session";
 
@@ -15,15 +16,7 @@ export default async function AppLayout({ children }) {
         >
           Coldfire
         </Link>
-        <nav aria-label="Main" className="mt-6 flex flex-col gap-1">
-          <Link
-            href="/dashboard"
-            aria-current="page"
-            className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-medium text-white"
-          >
-            Dashboard
-          </Link>
-        </nav>
+        <NavLinks />
         <div className="mt-auto border-t border-slate-800 pt-3">
           <p className="truncate text-sm font-medium">{user.name}</p>
           <p className="truncate text-xs text-slate-400">{user.email}</p>
@@ -34,15 +27,20 @@ export default async function AppLayout({ children }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3 md:hidden">
-          <Link
-            href="/dashboard"
-            className="text-xs font-semibold uppercase tracking-[0.2em] text-orange-400"
-          >
-            Coldfire
-          </Link>
-          <div className="w-24">
-            <SignOutButton />
+        <header className="border-b border-slate-800 px-4 py-2 md:hidden">
+          <div className="flex items-center justify-between">
+            <Link
+              href="/dashboard"
+              className="text-xs font-semibold uppercase tracking-[0.2em] text-orange-400"
+            >
+              Coldfire
+            </Link>
+            <div className="w-24">
+              <SignOutButton />
+            </div>
+          </div>
+          <div className="mt-1.5">
+            <NavLinks variant="mobile" />
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto p-4 md:p-8">{children}</main>
