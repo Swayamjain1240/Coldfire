@@ -59,6 +59,66 @@ export const paginationSchema = z
   })
   .strict();
 
+// Sender profile. Fields are stored as text; empty optional fields become null in the route.
+export const profileSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(1, "Full name is required.")
+      .max(LIMITS.NAME_MAX, `Full name must be at most ${LIMITS.NAME_MAX} characters.`),
+    roleTitle: z.string().trim().max(80, "Role must be at most 80 characters.").optional().default(""),
+    company: z.string().trim().max(80, "Company must be at most 80 characters.").optional().default(""),
+    introText: z
+      .string()
+      .trim()
+      .min(10, "Write a short intro (at least 10 characters).")
+      .max(2000, "Intro must be at most 2000 characters."),
+    postalAddress: z
+      .string()
+      .trim()
+      .min(5, "Add your postal address.")
+      .max(300, "Postal address must be at most 300 characters."),
+    optOutLine: z
+      .string()
+      .trim()
+      .min(5, "Add an opt-out line.")
+      .max(120, "Opt-out line must be at most 120 characters.")
+      .optional()
+      .default("Reply STOP to opt out."),
+  })
+  .strict();
+
+// Campaign safety limits stay inside safe bounds.
+export const campaignSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Campaign name is required.")
+      .max(LIMITS.CAMPAIGN_NAME_MAX, `Name must be at most ${LIMITS.CAMPAIGN_NAME_MAX} characters.`),
+    dailyLimit: z.number().int("Daily limit must be a whole number.").min(1, "Daily limit must be at least 1.").max(50, "Daily limit must be at most 50.").optional().default(25),
+    gapMinSeconds: z.number().int("Min gap must be a whole number.").min(60, "Min gap must be at least 60 seconds.").max(900, "Min gap must be at most 900 seconds.").optional().default(120),
+    gapMaxSeconds: z.number().int("Max gap must be a whole number.").min(60, "Max gap must be at least 60 seconds.").max(1800, "Max gap must be at most 1800 seconds.").optional().default(300),
+    perDomainGapSeconds: z.number().int("Domain gap must be a whole number.").min(30, "Domain gap must be at least 30 seconds.").max(900, "Domain gap must be at most 900 seconds.").optional().default(60),
+    warmup: z.boolean().optional().default(true),
+  })
+  .strict()
+  .refine((value) => value.gapMaxSeconds >= value.gapMinSeconds, {
+    message: "Max gap must be at least the min gap.",
+    path: ["gapMaxSeconds"],
+  });
+
+// Bulk paste import. 5000 rows of about 100 chars fit well inside this cap.
+export const importSchema = z
+  .object({
+    text: z
+      .string()
+      .min(1, "Paste at least one email.")
+      .max(600000, "Paste is too large. Split it into smaller parts."),
+  })
+  .strict();
+
 // Small helper for API routes: parse with a schema, return data or a field map.
 export function parseInput(schema, input) {
   const result = schema.safeParse(input);
