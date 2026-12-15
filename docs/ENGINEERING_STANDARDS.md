@@ -89,3 +89,4 @@ Status marks: `[ ]` not yet applicable, `[x]` done for the current code, `[~]` p
 | Date | Scope | Result |
 |---|---|---|
 | 2026-12-15 | Repo baseline (docs only, no app code) | Clean. No secrets in tree or history. Only public design files tracked. `.freebuff/` ignored. Secret scan script added. |
+| 2026-12-15 | Phase 2 (database, auth, security) | Done items 2-12, 16, 17 in code: env validation, protected routes, Argon2id sessions + rotation, user-scoped queries, zod validation, no unsafe HTML, Redis rate limits, fixed API error format, strict CORS allow list, security headers + nonce CSP, prod errors hidden. Audit logs for auth events. 21 unit tests + 37 smoke checks pass. Secret scan clean after false-positive fix. Not yet: RBAC admin routes, file uploads, encryption at rest (Phase 3+), visual one-viewport check. |

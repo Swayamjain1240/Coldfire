@@ -6,7 +6,8 @@
   "description": "Shared pure rules: states, limits, cleaner, suppression, validators",
   "main": "src/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./constants": "./src/constants.js"
   },
   "scripts": {
     "test": "node --test"

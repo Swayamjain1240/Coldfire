@@ -8,7 +8,7 @@ Phase 1 goal: one repo that runs locally, clear env names, local Postgres and Re
 - `apps/web`: Next.js 16 (JavaScript), React 19, Tailwind CSS 4, ESLint. Runs on `http://127.0.0.1:3000`.
 - `apps/worker`: Node 22 JavaScript entry point (placeholder until Phase 4).
 - Packages: `@coldfire/core`, `@coldfire/db`, `@coldfire/mailer`, `@coldfire/ai` (placeholders, filled in later phases).
-- `docker-compose.yml`: local Postgres 16 and Redis 7 on `127.0.0.1` only. Dev passwords only.
+- `docker-compose.yml`: local Postgres 16 (host port 5433) and Redis 7 (host port 6379) on `127.0.0.1` only. Dev passwords only. Port 5433 avoids a clash with a native Postgres on 5432.
 - `.env.example`: every env var name with safe local defaults. No real secrets.
 - `package-lock.json`: pinned dependency versions.
 
@@ -27,19 +27,23 @@ cp .env.example .env
 #    SESSION_SECRET: openssl rand -hex 32
 #    ENCRYPTION_KEY: openssl rand -base64 32
 
-# 4. Start local Postgres + Redis
+# 4. Start local Postgres + Redis (Docker Desktop must be running)
 docker compose up -d
 
-# 5. Start the web app on http://127.0.0.1:3000
+# 5. Create the database tables
+npm run db:migrate
+
+# 6. Start the web app on http://127.0.0.1:3000
 npm run dev
 
-# 6. In another terminal: start the worker
+# 7. In another terminal: start the worker
 npm run worker
 
 # Checks
 npm run lint
+npm test
 npm run build
-npm run test
+npm run smoke:auth
 npm run secrets
 ```
 
@@ -62,6 +66,12 @@ Rules for keys:
 - Provider keys never go in `NEXT_PUBLIC_*` vars or in client code.
 - `MAIL_TEST_MODE=true` stays on until a real domain is warm. With test mode on, all mail goes to `TEST_INBOX`.
 - Provider keys are used only in the worker and the webhook route. The web app does not send mail.
+
+## Update after Phase 2
+
+- `APP_URL` is `http://127.0.0.1:3000` (matches the dev server host, so Origin checks pass).
+- Auth, sessions and dashboard are live. Design and limits: [PHASE_2_AUTH.md](PHASE_2_AUTH.md).
+- Run `npm run db:migrate` after pulling, to apply new migrations.
 
 ## Phase 1 verification
 

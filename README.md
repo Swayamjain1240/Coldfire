@@ -2,7 +2,7 @@
 
 Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses and upload your resume. The agent writes one personal mail per contact and sends them slowly and safely. A dashboard shows sent, delivered, opened, replied and bounced mail.
 
-**Status:** Phase 1 done (monorepo scaffold runs locally). Phase 2 (database, app skeleton, auth) starts next. No mail is sent.
+**Status:** Phase 2 done (database, app skeleton, secure auth). Phase 3 (sender profile, campaign import and cleaner) starts next. No mail is sent yet.
 
 ## Design docs
 
@@ -12,21 +12,31 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 - [Engineering and security standards](docs/ENGINEERING_STANDARDS.md)
 - [ADR 0001: Security and quality baseline](docs/adr/0001-security-and-quality-baseline.md)
 - [Phase 1 setup guide and account checklist](docs/PHASE_1_SETUP.md)
+- [Phase 2 auth and security design](docs/PHASE_2_AUTH.md)
 - [Build progress](docs/BUILD_PROGRESS.md)
 
 ## Local setup
 
-Needs Node 22+, npm 10+ and Docker Desktop.
+Needs Node 22+, npm 10+ and Docker Desktop (running). Local Postgres uses host port 5433, so it does not clash with a native Postgres on 5432.
 
 ```bash
 npm install
-cp .env.example .env     # fill values in .env
-docker compose up -d     # local Postgres + Redis
+cp .env.example .env     # fill values in .env (SESSION_SECRET, ENCRYPTION_KEY)
+docker compose up -d     # local Postgres (5433) + Redis (6379)
+npm run db:migrate       # create tables
 npm run dev              # http://127.0.0.1:3000
 npm run worker           # in a second terminal
 ```
 
-Checks: `npm run lint`, `npm run build`, `npm test`, `npm run secrets`.
+Checks:
+
+```bash
+npm run lint
+npm test                 # unit tests
+npm run build
+npm run smoke:auth       # 37 auth/security checks against the dev server
+npm run secrets          # scan tree + git history for secrets
+```
 
 Env var names and the account list are in [docs/PHASE_1_SETUP.md](docs/PHASE_1_SETUP.md) and `.env.example`. Never commit `.env`.
 
@@ -37,25 +47,20 @@ python scripts/make_diagrams.py
 python scripts/make_pdf.py
 ```
 
-## Before each push
-
-```bash
-bash scripts/check-secrets.sh
-```
-
-This scans tracked files and full git history for secret patterns and private file names.
-
 ## Repo layout
 
 ```
 apps/web          Next.js 16 (JavaScript) + Tailwind CSS 4
+  src/app         screens: /, /signin, /signup, /dashboard + API routes
+  src/proxy.js    route guard, nonce CSP, CSRF cookie, CORS allow list
+  src/lib         env, session, csrf, rate limit, password, audit, api helper
 apps/worker       Node.js worker (queues arrive in Phase 4)
-packages/db       Prisma schema + client (Phase 2)
-packages/core     shared pure rules: states, limits, cleaner, validators
+packages/db       Prisma schema + client + migrations
+packages/core     shared pure rules: states, limits, validators, http helpers
 packages/mailer   provider adapter with test-mode wrapper (Phase 5)
 packages/ai       AI writer, prompts, checker (Phase 6)
-scripts/          design doc builders and secret scan
-docs/             design PDF, standards, ADRs, progress
+scripts/          design doc builders, secret scan, auth smoke test
+docs/             design PDF, standards, ADRs, phase docs, progress
 ```
 
 ## Stack (JavaScript only)
