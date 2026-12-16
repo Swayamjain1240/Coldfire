@@ -9,12 +9,17 @@ export const ROLES = Object.freeze({
 export const SAFETY_DEFAULTS = Object.freeze({
   DAILY_LIMIT: 25,
   WARMUP_DAILY_LIMIT: 10,
+  HOURLY_LIMIT: 30,
   GAP_MIN_SECONDS: 120,
   GAP_MAX_SECONDS: 300,
   PER_DOMAIN_GAP_SECONDS: 60,
   PAUSE_BOUNCE_RATE: 0.02,
   PAUSE_COMPLAINT_RATE: 0.001,
 });
+
+// Queue and worker policy.
+export const SEND_QUEUE_NAME = "q:send";
+export const SEND_MAX_ATTEMPTS = 3;
 
 export const LIMITS = Object.freeze({
   PASSWORD_MIN: 8,
