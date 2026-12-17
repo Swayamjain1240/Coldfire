@@ -1,3 +1,15 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The app lives in apps/web, but Coldfire keeps one root .env for web and worker.
+// Node's loader does not override real environment variables, so production env wins.
+const rootEnvPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..", ".env");
+try {
+  process.loadEnvFile(rootEnvPath);
+} catch {
+  // No root .env file: use process env.
+}
+
 /** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === "production";
 

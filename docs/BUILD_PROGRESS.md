@@ -150,6 +150,12 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - No visual browser check of the dashboard or the Limits tab.
 - AI writing, preview/approve arrive in Phase 6.
 
+## Dependency fix (2026-12-17)
+
+- Fixed the 4 high `npm audit` issues in the Prisma CLI tooling without a Prisma major upgrade: root npm overrides pin `deepmerge-ts` 8.0.2 and `effect` 3.22.6 while Prisma stays at 6.19.3. Lockfile regenerated and installed with `npm ci`. See `docs/adr/0002-prisma-tooling-dependency-overrides.md`.
+- `apps/web/next.config.mjs` now loads the monorepo root `.env` with `process.loadEnvFile` (existing env vars win), so the web app keeps one env file with the worker after a clean install.
+- Checks: `npm audit` and `npm audit --omit=dev` 0 vulnerabilities; `prisma generate`, `validate`, `migrate status` pass; `npm run lint`, `npm test` (78), `npm run build` pass; all smoke suites pass (37/59/44/34/49); secret scan clean.
+
 ## Commit log (main)
 
 - Phase 0 (repo baseline): `1c40ed0` docs, `b1c8f4f` README+gitignore, `4f5c89c` standards+ADR, `7923e0b` secret scan.

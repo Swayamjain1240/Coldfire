@@ -26,5 +26,9 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "effect": "3.22.6"
   }
 }
