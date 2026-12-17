@@ -13,6 +13,7 @@
     "@coldfire/core": "0.1.0",
     "@coldfire/db": "0.1.0",
     "@node-rs/argon2": "2.2.2",
+    "bullmq": "6.7.14",
     "ioredis": "6.2.0",
     "next": "16.5.1",
     "react": "19.3.1",

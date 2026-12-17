@@ -53,6 +53,10 @@ export function getEnv() {
     );
   }
 
+  // Safety default: test mode is ON unless MAIL_TEST_MODE is clearly false.
+  const mailTestModeRaw = (process.env.MAIL_TEST_MODE ?? "true").trim().toLowerCase();
+  const mailTestMode = !["false", "0", "no"].includes(mailTestModeRaw);
+
   cached = Object.freeze({
     nodeEnv,
     isProd,
@@ -61,6 +65,7 @@ export function getEnv() {
     databaseUrl,
     redisUrl,
     sessionSecret,
+    mailTestMode,
   });
   return cached;
 }

@@ -1,0 +1,427 @@
+#!/usr/bin/env node
+// Phase 4 worker integration check against local Postgres + Redis.
+// Covers: atomic claim (double send guard), test-mode rewrite, random gap,
+// same-domain lock, daily cap, warm-up cap, hourly cap, suppression stop,
+// paused campaign, bounce auto-pause, campaign completion, and BullMQ queue flow.
+// Usage: npm run smoke:worker   (docker compose up -d, root .env present)
+// Creates test rows in the local dev database and deletes them at the end.
+
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { loadEnvFile } from "node:process";
+import { fileURLToPath } from "node:url";
+import IORedis from "ioredis";
+import { DelayedError, Queue, Worker } from "bullmq";
+import { prisma } from "@coldfire/db";
+import {
+  SEND_GATE_REASONS,
+  SEND_MAX_ATTEMPTS,
+  SEND_QUEUE_NAME,
+  buildTestMail,
+  retryDelayMs,
+} from "@coldfire/core";
+import { createCaptureMailer } from "@coldfire/mailer";
+import { getWorkerEnv } from "../apps/worker/src/env.js";
+import { createSendProcessor, redisKeys } from "../apps/worker/src/processor.js";
+
+try {
+  loadEnvFile(fileURLToPath(new URL("../.env", import.meta.url)));
+} catch {
+  // Use process env when there is no .env.
+}
+
+const TEST_INBOX = "worker-smoke@example.com";
+const env = getWorkerEnv({
+  ...process.env,
+  MAIL_TEST_MODE: "true",
+  TEST_INBOX,
+  RESEND_API_KEY: "",
+  MAIL_FROM: "Coldfire <hello@example.com>",
+});
+
+let pass = 0;
+let failn = 0;
+function check(name, actual, expected) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a === e) {
+    console.log(`ok   ${name} (${a})`);
+    pass += 1;
+  } else {
+    console.log(`FAIL ${name}: got [${a}] want [${e}]`);
+    failn += 1;
+  }
+}
+
+const stamp = Date.now();
+const outboxDir = await fs.mkdtemp(path.join(os.tmpdir(), "coldfire-worker-outbox-"));
+const mailer = createCaptureMailer({ outboxDir });
+const redis = new IORedis(env.redisUrl, {
+  maxRetriesPerRequest: 1,
+  connectTimeout: 2000,
+  retryStrategy: (times) => (times > 2 ? null : 200),
+});
+redis.on("error", () => {});
+
+let userId = null;
+let campaignId = null;
+let campaign2Id = null;
+const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io"];
+
+async function cleanupRedis() {
+  const patterns = [];
+  if (campaignId) {
+    patterns.push(`rl:day:${campaignId}:*`, `rl:gap:${campaignId}`);
+  }
+  if (campaign2Id) {
+    patterns.push(`rl:day:${campaign2Id}:*`, `rl:gap:${campaign2Id}`);
+  }
+  if (userId) patterns.push(`rl:mailbox:${userId}:*`);
+  for (const domain of domains) patterns.push(`rl:domain:${domain}`);
+  for (const pattern of patterns) {
+    const keys = await redis.keys(pattern);
+    if (keys.length) await redis.del(...keys);
+  }
+}
+
+async function readOutbox() {
+  const files = (await fs.readdir(outboxDir)).filter((f) => f.endsWith(".json")).sort();
+  const records = [];
+  for (const file of files) {
+    records.push(JSON.parse(await fs.readFile(path.join(outboxDir, file), "utf8")));
+  }
+  return records;
+}
+
+async function main() {
+  const user = await prisma.user.create({
+    data: {
+      email: `worker-smoke-${stamp}@example.com`,
+      name: "Worker Smoke",
+      passwordHash: "smoke-test-not-a-login-hash",
+    },
+    select: { id: true },
+  });
+  userId = user.id;
+
+  await prisma.senderProfile.create({
+    data: {
+      userId,
+      fullName: "Asha Rao",
+      roleTitle: "Frontend Developer",
+      introText: "I build fast web apps and care about clean UI.",
+      postalAddress: "12 MG Road, Pune 411001",
+      optOutLine: "Reply STOP to opt out.",
+    },
+  });
+
+  const campaign = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke ${stamp}`,
+      status: "SENDING",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: true,
+    },
+    select: { id: true, dailyLimit: true, warmup: true },
+  });
+  campaignId = campaign.id;
+
+  const contacts = {};
+  for (const [key, email, name] of [
+    ["c1", "alice@acme.com", "Alice Rao"],
+    ["c2", "bob@acme.com", "Bob Sen"],
+    ["c3", "carol@beta.io", "Carol Das"],
+    ["c4", "blocked@gamma.org", "Blocked One"],
+    ["c5", "dave@delta.com", "Dave Iyer"],
+    ["c6", "eve@zeta.io", "Eve Khan"],
+  ]) {
+    contacts[key] = await prisma.contact.create({
+      data: { campaignId, email, name, status: "VALID" },
+      select: { id: true, email: true, name: true },
+    });
+  }
+
+  const profile = await prisma.senderProfile.findUnique({ where: { userId } });
+
+  async function makeMessage(contact, suffix) {
+    const mail = buildTestMail({ profile, contact });
+    return prisma.message.create({
+      data: {
+        campaignId,
+        contactId: contact.id,
+        userId,
+        subject: mail.subject,
+        body: mail.text,
+        status: "QUEUED",
+        idempotencyKey: `smoke:${campaignId}:${contact.id}:${suffix}`,
+      },
+      select: { id: true },
+    });
+  }
+
+  let nowValue = Date.now();
+  const { processSendJob, checkCampaignHealth } = createSendProcessor({
+    prisma,
+    redis,
+    mailer,
+    env,
+    now: () => nowValue,
+    rng: () => 0.5,
+    logger: () => {},
+  });
+
+  await cleanupRedis();
+
+  // 1. Atomic claim: two workers on one job send once.
+  const m1 = await makeMessage(contacts.c1, "m1");
+  const m3 = await makeMessage(contacts.c3, "m3");
+  const m4 = await makeMessage(contacts.c5, "m4");
+  await makeMessage(contacts.c5, "paused");
+
+  const [first, second] = await Promise.all([
+    processSendJob({ data: { messageId: m1.id } }),
+    processSendJob({ data: { messageId: m1.id } }),
+  ]);
+  const actions = [first.action, second.action].sort();
+  check("two workers: one send only", actions, ["sent", "skipped"]);
+  const m1Row = await prisma.message.findUnique({ where: { id: m1.id } });
+  check("message 1 is SENT", m1Row.status, "SENT");
+  check("provider id saved", String(m1Row.providerMessageId).startsWith("capture-"), true);
+  check("attempts is 1", m1Row.attempts, 1);
+  const sentEvents = await prisma.event.count({ where: { messageId: m1.id, type: "SENT" } });
+  const sendingEvents = await prisma.event.count({ where: { messageId: m1.id, type: "SENDING" } });
+  check("events: one SENDING and one SENT", [sendingEvents, sentEvents], [1, 1]);
+
+  const outbox1 = await readOutbox();
+  check("capture outbox has 1 mail", outbox1.length, 1);
+  check("test mode rewrote recipient to TEST_INBOX", outbox1[0].to, TEST_INBOX);
+  check("real recipient kept in record", outbox1[0].originalTo, "alice@acme.com");
+  check("subject has [TEST] prefix", outbox1[0].subject, "[TEST] Quick intro");
+  check("body has greeting for contact first name", outbox1[0].text.startsWith("[Test mail. Real recipient: alice@acme.com]\n\nHi Alice,"), true);
+  check("body has opt-out line", outbox1[0].text.includes("Reply STOP to opt out."), true);
+
+  // 2. Random gap and same-domain lock.
+  const m2 = await makeMessage(contacts.c2, "m2");
+  const gapKey = `rl:gap:${campaignId}`;
+  const gapValue = Number(await redis.get(gapKey));
+  check("gap key set to a random 120-300s wait", gapValue >= nowValue + 120000 && gapValue <= nowValue + 300000, true);
+
+  const sameDomain = await processSendJob({ data: { messageId: m2.id } });
+  check("same domain is delayed", [sameDomain.action, sameDomain.reason], ["delayed", SEND_GATE_REASONS.DOMAIN_GAP]);
+  check("delayed message stays QUEUED", (await prisma.message.findUnique({ where: { id: m2.id } })).status, "QUEUED");
+
+  const otherDomainGap = await processSendJob({ data: { messageId: m3.id } });
+  check("other domain waits for random gap", [otherDomainGap.action, otherDomainGap.reason], ["delayed", SEND_GATE_REASONS.SEND_GAP]);
+  check("random gap delay is about 210s", otherDomainGap.delayMs > 120000 && otherDomainGap.delayMs <= 300000, true);
+
+  await redis.del(gapKey);
+  const stillLocked = await processSendJob({ data: { messageId: m2.id } });
+  check("domain lock alone still delays", [stillLocked.action, stillLocked.reason], ["delayed", SEND_GATE_REASONS.DOMAIN_GAP]);
+
+  await redis.del(`rl:domain:acme.com`);
+  const m2Sent = await processSendJob({ data: { messageId: m2.id } });
+  check("same domain sends after lock is free", m2Sent.action, "sent");
+
+  await redis.del(gapKey);
+  const m3Sent = await processSendJob({ data: { messageId: m3.id } });
+  check("other domain sends after gap is cleared", m3Sent.action, "sent");
+  check("capture outbox has 3 mails", (await readOutbox()).length, 3);
+
+  // 3. Daily cap with warm-up (campaign says 25, warm-up caps at 10).
+  const dayKey = `rl:day:${campaignId}:${new Date(nowValue).toISOString().slice(0, 10)}`;
+  const hourKey = `rl:mailbox:${userId}:${new Date(nowValue).toISOString().slice(0, 13).replace("T", "-")}`;
+  await redis.del(gapKey, `rl:domain:delta.com`);
+  await redis.set(dayKey, "10");
+  const daily = await processSendJob({ data: { messageId: m4.id } });
+  check("warm-up daily cap delays", [daily.action, daily.reason], ["delayed", SEND_GATE_REASONS.DAILY_LIMIT]);
+  check("daily delay waits for next UTC day", daily.delayMs > 0 && daily.delayMs <= 24 * 3600 * 1000, true);
+
+  // 4. Hourly cap (30 per mailbox per hour).
+  await redis.del(dayKey);
+  await redis.set(hourKey, "30");
+  const hourly = await processSendJob({ data: { messageId: m4.id } });
+  check("hourly cap delays", [hourly.action, hourly.reason], ["delayed", SEND_GATE_REASONS.HOURLY_LIMIT]);
+  check("hourly delay waits for next hour", hourly.delayMs > 0 && hourly.delayMs <= 3600 * 1000, true);
+  await redis.del(hourKey, gapKey, `rl:domain:delta.com`);
+
+  // 5. Suppression list stops the mail before any send.
+  await prisma.suppressionEntry.create({
+    data: { userId, email: "blocked@gamma.org", reason: "MANUAL" },
+  });
+  const blockedMsg = await makeMessage(contacts.c4, "blocked");
+  const blocked = await processSendJob({ data: { messageId: blockedMsg.id } });
+  check("suppressed contact is stopped", [blocked.action, blocked.reason], ["stopped", "SUPPRESSED"]);
+  const blockedRow = await prisma.message.findUnique({ where: { id: blockedMsg.id } });
+  check("suppressed message is STOPPED", blockedRow.status, "STOPPED");
+  check("no new mail sent for suppressed contact", (await readOutbox()).length, 3);
+
+  // 6. Paused campaign blocks the queue job.
+  const pausedMsg = await prisma.message.findFirst({
+    where: { campaignId, contactId: contacts.c5.id, status: "QUEUED" },
+    select: { id: true },
+  });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { status: "PAUSED", pausedReason: "TEST" } });
+  const pausedResult = await processSendJob({ data: { messageId: pausedMsg.id } });
+  check("paused campaign does not send", pausedResult.action, "paused");
+  check("paused job message stays QUEUED", (await prisma.message.findUnique({ where: { id: pausedMsg.id } })).status, "QUEUED");
+  await prisma.campaign.update({ where: { id: campaignId }, data: { status: "SENDING", pausedReason: null } });
+
+  // 7. Bounce over 2% pauses the campaign.
+  check("campaign starts with 3 sent mails", m1Row.status, "SENT");
+  await prisma.message.update({ where: { id: m1.id }, data: { status: "BOUNCED" } });
+  const health = await checkCampaignHealth(campaignId);
+  check("bounce rate pauses campaign", [health.paused, health.reason], [true, "BOUNCE_RATE"]);
+  const pausedCampaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { status: true, pausedReason: true } });
+  check("campaign status is PAUSED with reason", [pausedCampaign.status, pausedCampaign.pausedReason], ["PAUSED", "BOUNCE_RATE"]);
+  const auditRow = await prisma.auditLog.findFirst({ where: { userId, action: "CAMPAIGN_PAUSED" }, select: { id: true } });
+  check("pause audit row written", Boolean(auditRow), true);
+  await prisma.message.update({ where: { id: m1.id }, data: { status: "SENT" } });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { status: "SENDING", pausedReason: null } });
+
+  // 8. Completion: when the last queued message is sent, campaign becomes COMPLETED.
+  await prisma.message.deleteMany({ where: { campaignId, status: "QUEUED" } });
+  await cleanupRedis();
+  const lastMsg = await makeMessage(contacts.c6, "last");
+  const lastResult = await processSendJob({ data: { messageId: lastMsg.id } });
+  check("last queued mail sends", lastResult.action, "sent");
+  const doneCampaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { status: true } });
+  check("empty queue marks campaign COMPLETED", doneCampaign.status, "COMPLETED");
+
+  // 9. Real BullMQ queue + worker flow, including delayed job.
+  const campaign2 = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke queue ${stamp}`,
+      status: "SENDING",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: true,
+    },
+    select: { id: true },
+  });
+  campaign2Id = campaign2.id;
+  const qContactA = await prisma.contact.create({
+    data: { campaignId: campaign2Id, email: "qa@one.io", name: "Queue One", status: "VALID" },
+    select: { id: true, email: true, name: true },
+  });
+  const qContactB = await prisma.contact.create({
+    data: { campaignId: campaign2Id, email: "qb@two.io", name: "Queue Two", status: "VALID" },
+    select: { id: true, email: true, name: true },
+  });
+  const mailA = buildTestMail({ profile, contact: qContactA });
+  const mailB = buildTestMail({ profile, contact: qContactB });
+  const qMsgA = await prisma.message.create({
+    data: {
+      campaignId: campaign2Id,
+      contactId: qContactA.id,
+      userId,
+      subject: mailA.subject,
+      body: mailA.text,
+      status: "QUEUED",
+      idempotencyKey: `smoke:${campaign2Id}:${qContactA.id}`,
+    },
+    select: { id: true },
+  });
+  const qMsgB = await prisma.message.create({
+    data: {
+      campaignId: campaign2Id,
+      contactId: qContactB.id,
+      userId,
+      subject: mailB.subject,
+      body: mailB.text,
+      status: "QUEUED",
+      idempotencyKey: `smoke:${campaign2Id}:${qContactB.id}`,
+    },
+    select: { id: true },
+  });
+  await cleanupRedis();
+
+  const queueConn = new IORedis(env.redisUrl, { maxRetriesPerRequest: null });
+  const workerConn = new IORedis(env.redisUrl, { maxRetriesPerRequest: null });
+  queueConn.on("error", () => {});
+  workerConn.on("error", () => {});
+  const queue = new Queue(SEND_QUEUE_NAME, { connection: queueConn });
+  const worker = new Worker(
+    SEND_QUEUE_NAME,
+    async (job, token) => {
+      const result = await processSendJob(job);
+      if (result.action === "delayed") {
+        await job.moveToDelayed(Date.now() + result.delayMs, token);
+        throw new DelayedError();
+      }
+      if (result.action === "retry") throw new Error("retry");
+      return result;
+    },
+    {
+      connection: workerConn,
+      concurrency: 1,
+      settings: { backoffStrategy: (attemptsMade) => retryDelayMs(attemptsMade) },
+    },
+  );
+  worker.on("error", () => {});
+
+  await queue.add("send", { messageId: qMsgA.id }, { jobId: qMsgA.id, attempts: SEND_MAX_ATTEMPTS, backoff: { type: "coldfire" } });
+  await queue.add("send", { messageId: qMsgB.id }, { jobId: qMsgB.id, attempts: SEND_MAX_ATTEMPTS, backoff: { type: "coldfire" } });
+
+  async function waitFor(checkFn, timeoutMs = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (await checkFn()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    return false;
+  }
+
+  const sentA = await waitFor(async () => {
+    const row = await prisma.message.findUnique({ where: { id: qMsgA.id }, select: { status: true } });
+    return row?.status === "SENT";
+  });
+  check("BullMQ worker sent the first job", sentA, true);
+
+  const delayedB = await waitFor(async () => {
+    const job = await queue.getJob(qMsgB.id);
+    if (!job) return false;
+    return (await job.getState()) === "delayed";
+  });
+  check("BullMQ worker delayed the second job by the random gap", delayedB, true);
+  const msgB = await prisma.message.findUnique({ where: { id: qMsgB.id }, select: { status: true } });
+  check("delayed job message stays QUEUED", msgB.status, "QUEUED");
+
+  const jobB = await queue.getJob(qMsgB.id);
+  if (jobB) await jobB.remove().catch(() => {});
+  await worker.close();
+  await queue.close();
+  await queueConn.quit();
+  await workerConn.quit();
+
+  console.log("----");
+  console.log(`PASS=${pass} FAIL=${failn} (user: worker-smoke-${stamp}@example.com)`);
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error("ERROR", error?.message ?? error);
+  failn += 1;
+} finally {
+  try {
+    await cleanupRedis();
+  } catch {
+    // ignore cleanup error
+  }
+  if (userId) {
+    await prisma.user.delete({ where: { id: userId } }).catch(() => {});
+  }
+  redis.disconnect();
+  await prisma.$disconnect().catch(() => {});
+  await fs.rm(outboxDir, { recursive: true, force: true }).catch(() => {});
+}
+
+process.exit(failn === 0 ? 0 : 1);

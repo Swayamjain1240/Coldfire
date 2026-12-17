@@ -119,6 +119,13 @@ export const importSchema = z
   })
   .strict();
 
+// Test send trigger: 1 to 5 test mails per request.
+export const testSendSchema = z
+  .object({
+    count: z.number().int("Count must be a whole number.").min(1, "Count must be at least 1.").max(5, "Count must be at most 5.").optional().default(1),
+  })
+  .strict();
+
 // Small helper for API routes: parse with a schema, return data or a field map.
 export function parseInput(schema, input) {
   const result = schema.safeParse(input);

@@ -18,8 +18,9 @@ export const SAFETY_DEFAULTS = Object.freeze({
 });
 
 // Queue and worker policy.
-export const SEND_QUEUE_NAME = "q:send";
-export const SEND_MAX_ATTEMPTS = 3;
+// BullMQ 6 does not allow ':' in queue names. Redis keys use bull:q-send:*.
+export const SEND_QUEUE_NAME = "q-send";
+export const SEND_MAX_ATTEMPTS = 4;
 
 export const LIMITS = Object.freeze({
   PASSWORD_MIN: 8,

@@ -23,7 +23,7 @@ const securityHeaders = [
 const nextConfig = {
   poweredByHeader: false,
   transpilePackages: ["@coldfire/core", "@coldfire/db"],
-  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "ioredis"],
+  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "ioredis", "bullmq"],
   turbopack: {
     rules: {
       "*.css": {

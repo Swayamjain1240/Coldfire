@@ -19,6 +19,7 @@
     "test": "node --test",
     "smoke:auth": "bash scripts/smoke-auth.sh",
     "smoke:phase3": "bash scripts/smoke-phase3.sh",
+    "smoke:worker": "node scripts/smoke-worker.mjs",
     "secrets": "bash scripts/check-secrets.sh"
   },
   "engines": {

@@ -7,5 +7,12 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js"
+  },
+  "dependencies": {
+    "@coldfire/core": "0.1.0",
+    "@coldfire/db": "0.1.0",
+    "@coldfire/mailer": "0.1.0",
+    "bullmq": "6.7.14",
+    "ioredis": "6.2.0"
   }
 }

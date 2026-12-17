@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { campaignSchema, importSchema, parseInput, profileSchema } from "../src/validators.js";
+import { campaignSchema, importSchema, parseInput, profileSchema, testSendSchema } from "../src/validators.js";
 
 test("profile schema fills defaults and trims text", () => {
   const result = profileSchema.safeParse({
@@ -54,4 +54,12 @@ test("import schema caps paste size and rejects unknown fields", () => {
   assert.equal(importSchema.safeParse({ text: "a@x.com" }).success, true);
   assert.equal(importSchema.safeParse({ text: "" }).success, false);
   assert.equal(importSchema.safeParse({ text: "a@x.com", extra: 1 }).success, false);
+});
+
+test("test send schema defaults to 1 and caps at 5", () => {
+  assert.equal(testSendSchema.parse({}).count, 1);
+  assert.equal(testSendSchema.parse({ count: 5 }).count, 5);
+  assert.equal(testSendSchema.safeParse({ count: 6 }).success, false);
+  assert.equal(testSendSchema.safeParse({ count: 0 }).success, false);
+  assert.equal(testSendSchema.safeParse({ count: 1, extra: true }).success, false);
 });
