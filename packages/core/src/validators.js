@@ -126,6 +126,19 @@ export const testSendSchema = z
   })
   .strict();
 
+// Send trigger: queue up to 500 contacts per request.
+export const sendSchema = z
+  .object({
+    limit: z
+      .number()
+      .int("Limit must be a whole number.")
+      .min(1, "Limit must be at least 1.")
+      .max(500, "Limit must be at most 500.")
+      .optional()
+      .default(100),
+  })
+  .strict();
+
 // Small helper for API routes: parse with a schema, return data or a field map.
 export function parseInput(schema, input) {
   const result = schema.safeParse(input);

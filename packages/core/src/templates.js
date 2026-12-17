@@ -7,7 +7,7 @@ export function firstNameOf(name) {
   return value.split(/\s+/)[0].slice(0, 40);
 }
 
-export function buildTestMail({ profile, contact }) {
+export function buildIntroMail({ profile, contact }) {
   const first = firstNameOf(contact?.name) || "there";
   const lines = [
     `Hi ${first},`,
@@ -23,3 +23,7 @@ export function buildTestMail({ profile, contact }) {
     text: lines.join("\n"),
   };
 }
+
+// Phase 4 test mail and Phase 5 live mail use the same plain template.
+// Phase 6 replaces this with the AI personal writer.
+export const buildTestMail = buildIntroMail;

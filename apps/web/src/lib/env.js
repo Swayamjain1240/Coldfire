@@ -57,6 +57,9 @@ export function getEnv() {
   const mailTestModeRaw = (process.env.MAIL_TEST_MODE ?? "true").trim().toLowerCase();
   const mailTestMode = !["false", "0", "no"].includes(mailTestModeRaw);
 
+  // Optional until the webhook is used. Never fail boot for it.
+  const emailWebhookSecret = (process.env.EMAIL_WEBHOOK_SECRET ?? "").trim();
+
   cached = Object.freeze({
     nodeEnv,
     isProd,
@@ -66,6 +69,7 @@ export function getEnv() {
     redisUrl,
     sessionSecret,
     mailTestMode,
+    emailWebhookSecret,
   });
   return cached;
 }

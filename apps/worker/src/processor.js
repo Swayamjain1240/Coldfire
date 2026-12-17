@@ -2,9 +2,9 @@ import {
   SEND_GATE_REASONS,
   SEND_MAX_ATTEMPTS,
   computeSendGate,
+  createCampaignHealthChecker,
   randomGapMs,
   recipientDomain,
-  shouldPauseCampaign,
   utcDatePart,
   utcHourPart,
 } from "@coldfire/core";
@@ -39,65 +39,7 @@ function safeError(error) {
   return status ? `${name} (${status})` : name;
 }
 
-export function createCampaignHealthChecker({ prisma, logger = () => {} } = {}) {
-  return async function checkCampaignHealth(campaignId) {
-    const campaign = await prisma.campaign.findUnique({
-      where: { id: campaignId },
-      select: { id: true, userId: true, status: true },
-    });
-    if (!campaign || campaign.status !== "SENDING") {
-      return { paused: false, reason: null };
-    }
-
-    const [sent, bounced, complained] = await Promise.all([
-      prisma.message.count({
-        where: {
-          campaignId,
-          status: { in: ["SENT", "DELIVERED", "OPENED", "REPLIED", "BOUNCED"] },
-        },
-      }),
-      prisma.message.count({ where: { campaignId, status: "BOUNCED" } }),
-      prisma.event.count({ where: { type: "COMPLAINED", message: { campaignId } } }),
-    ]);
-
-    const verdict = shouldPauseCampaign({ sent, bounced, complained });
-    if (!verdict.pause) {
-      return { paused: false, reason: null, sent, bounced, complained };
-    }
-
-    const updated = await prisma.campaign.updateMany({
-      where: { id: campaignId, status: "SENDING" },
-      data: { status: "PAUSED", pausedReason: verdict.reason },
-    });
-
-    if (updated.count > 0) {
-      await prisma.auditLog
-        .create({
-          data: {
-            userId: campaign.userId,
-            action: "CAMPAIGN_PAUSED",
-            meta: {
-              campaignId,
-              reason: verdict.reason,
-              sent,
-              bounced,
-              complained,
-            },
-          },
-        })
-        .catch(() => {});
-      log(logger, "warn", "campaign_paused", {
-        campaignId,
-        reason: verdict.reason,
-        sent,
-        bounced,
-        complained,
-      });
-    }
-
-    return { paused: updated.count > 0, reason: verdict.reason, sent, bounced, complained };
-  };
-}
+export { createCampaignHealthChecker };
 
 export function createSendProcessor({
   prisma,
@@ -108,7 +50,20 @@ export function createSendProcessor({
   rng = Math.random,
   logger = () => {},
 } = {}) {
-  const checkCampaignHealth = createCampaignHealthChecker({ prisma, logger });
+  const checkCampaignHealth = createCampaignHealthChecker({
+    prisma,
+    logger: (entry) =>
+      logger({
+        ts: entry.ts,
+        level: entry.level,
+        event: entry.event,
+        campaignId: entry.campaignId,
+        reason: entry.reason,
+        sent: entry.sent,
+        bounced: entry.bounced,
+        complained: entry.complained,
+      }),
+  });
 
   async function addEvent(messageId, type, meta) {
     await prisma.event.create({
