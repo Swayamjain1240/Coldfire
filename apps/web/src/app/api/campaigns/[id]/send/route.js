@@ -152,7 +152,7 @@ export const POST = route(
     auth: "required",
     csrf: true,
     rateLimits: (request, { user }) => [
-      { key: `send:user:${user.id}`, limit: 5, windowSeconds: 60 },
+      { key: `send:user:${user.id}`, limit: 10, windowSeconds: 60 },
     ],
   },
 );

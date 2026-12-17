@@ -10,8 +10,8 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 | 2 | Database, app skeleton, auth | Done |
 | 3 | Sender profile, campaign, import cleaner | Done |
 | 4 | Queue, worker, safety limits (test mode) | Done |
-| 5 | Live sending, webhook, dashboard | Next |
-| 6 | AI writing, checks, preview/approve | Not started |
+| 5 | Live sending, webhook, dashboard | Done |
+| 6 | AI writing, checks, preview/approve | Next |
 | 7 | Reply detection, labels, follow-up | Not started |
 | 8 | Hardening, DNS gate, warm-up, real test | Not started |
 
@@ -127,10 +127,34 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - No live send and no external API call. Resend is planned for Phase 5 (`RESEND_API_KEY`, `MAIL_FROM`, worker only; capture transport used now).
 - Webhook, dashboard send stats and AI writing are not built yet.
 
+## Phase 5 wrap-up (2026-12-17)
+
+**Done**
+- `packages/core`: Svix webhook signature check + timestamp window, Resend event mapping (`webhook.js`), shared campaign health checker (`campaign-health.js`), dashboard send stats (`stats.js`), `sendSchema`, `buildIntroMail` alias for live mail.
+- Web: `POST /api/campaigns/[id]/send` batch send API (auth, CSRF, owner, 10/min, limit 1..500, unique key per contact, rollback on Redis failure, audit with live flag), Limits tab send button with live confirm, `POST /api/webhooks/mail` (signature check, size cap, rate limit, replay guard, delivered/opened/bounced/complained handling, suppression, auto-pause), dashboard send stats with mode notice.
+- Worker: uses the shared campaign health checker. Live mode uses Resend with `MAIL_TEST_MODE=false` + `RESEND_API_KEY`; test mode still rewrites every recipient to `TEST_INBOX`.
+- Tests: `packages/core/test/webhook.test.js`, `stats.test.js`, `apps/web/src/lib/mail-events.test.js`, live-mode checks in `scripts/smoke-worker.mjs`, `scripts/smoke-phase5.sh` (49 checks).
+- Docs: `docs/PHASE_5_LIVE_SEND.md`, README, setup guide, this file, standards audit log.
+
+**Checks**
+- `npm run lint`: pass.
+- `npm test`: 78 pass, 0 fail.
+- `npm run build`: pass.
+- `npm run smoke:worker`: 44 pass, 0 fail.
+- `npm run smoke:phase5`: 49 pass, 0 fail (dev server + worker + local `EMAIL_WEBHOOK_SECRET`). Covers send guards, batch queue, test-inbox rewrite, gap delay, webhook 401/400 guards, delivered/opened/bounce/complaint events, replay guard, suppression, auto-pause, dashboard stats.
+- `npm run smoke:phase4`: 34 pass, 0 fail. `npm run smoke:auth`: 37 pass, 0 fail.
+- `bash scripts/check-secrets.sh`: clean.
+
+**Not checked / not done**
+- No live send with a real Resend key and no real Resend webhook delivery. No external API was called. Live mode checked with a stub mailer; webhook checked with locally signed requests.
+- No visual browser check of the dashboard or the Limits tab.
+- AI writing, preview/approve arrive in Phase 6.
+
 ## Commit log (main)
 
 - Phase 0 (repo baseline): `1c40ed0` docs, `b1c8f4f` README+gitignore, `4f5c89c` standards+ADR, `7923e0b` secret scan.
 - Phase 1: `3706ecb` workspace+web scaffold, `29c3fe8` setup docs+progress.
 - Phase 2: `125fa31` schema+core, `da3b768` secret scan fix, `4905f4e` auth+security, `9ce76e3` app screens + Phase 2 docs.
 - Phase 3: `606f91e` cleaner+suppression+schemas, `0bfbbc6` profile/resume/campaign/import APIs, `40835d7` screens, smoke test + Phase 3 docs.
-- Phase 4: `4756cfd` safety rules+template+mailer adapters, `6ef030d` BullMQ queue+worker+test-send API, final commit: Limits tab UI, smoke-phase4 + Phase 4 docs.
+- Phase 4: `4756cfd` safety rules+template+mailer adapters, `6ef030d` BullMQ queue+worker+test-send API, `2db174c` Limits tab UI, smoke-phase4 + Phase 4 docs.
+- Phase 5: `8e2d03d` signed mail webhook + event handling + shared health check, `492754a` batch send API + Limits tab send button + live-mode worker checks, final commit: dashboard send stats, smoke-phase5 + Phase 5 docs.

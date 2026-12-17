@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@coldfire/db";
+import { computeSendStats, statusCountsFromGroups } from "@coldfire/core";
+import { getEnv } from "@/lib/env";
 import { requireUser } from "@/lib/session";
 
 export const metadata = { title: "Dashboard - Coldfire" };
@@ -18,66 +20,91 @@ const NEXT_STEPS = [
     text: "Paste 1000+ emails and get a clean list.",
   },
   {
-    phase: "Later",
-    title: "AI draft and safe send",
-    text: "Test mode first. Real domain after warm-up.",
+    phase: "Step 3",
+    title: "Queue and send mail",
+    href: "/campaigns",
+    text: "Queue a batch. Track sent, delivery, opens, replies and bounces.",
   },
 ];
 
 export default async function DashboardPage() {
   const user = await requireUser();
+  const { mailTestMode } = getEnv();
 
-  const [campaigns, mails, replied, bounced] = await Promise.all([
+  const [campaigns, groups, complained] = await Promise.all([
     prisma.campaign.count({ where: { userId: user.id } }),
-    prisma.message.count({ where: { userId: user.id } }),
-    prisma.message.count({ where: { userId: user.id, status: "REPLIED" } }),
-    prisma.message.count({ where: { userId: user.id, status: "BOUNCED" } }),
+    prisma.message.groupBy({
+      by: ["status"],
+      where: { userId: user.id },
+      _count: { _all: true },
+    }),
+    prisma.event.count({ where: { type: "COMPLAINED", message: { userId: user.id } } }),
   ]);
 
+  const send = computeSendStats(statusCountsFromGroups(groups), complained);
   const stats = [
     { label: "Campaigns", value: campaigns },
-    { label: "Mails", value: mails },
-    { label: "Replied", value: replied },
-    { label: "Bounced", value: bounced },
+    { label: "Sent", value: send.sent },
+    { label: "Delivered", value: send.delivered },
+    { label: "Opened", value: send.opened },
+    { label: "Replied", value: send.replied },
+    { label: "Bounced", value: send.bounced },
+    { label: "Queued", value: send.queued },
+    { label: "Failed", value: send.failed },
   ];
 
+  const pct = (n) => `${(n * 100).toFixed(1)}%`;
   const joined = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
     new Date(user.createdAt),
   );
   const firstName = user.name.split(" ")[0] || user.name;
 
   return (
-    <div className="mx-auto flex h-full max-w-4xl flex-col gap-4">
+    <div className="mx-auto flex h-full max-w-4xl flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Welcome, {firstName}
           </h1>
-          <p className="text-sm text-slate-400">Your account is ready. No mail is sent yet.</p>
+          <p className="text-sm text-slate-400">
+            {mailTestMode
+              ? "Test mode is on. Every mail goes to your test inbox only."
+              : "Live sending is on. Mail goes to each contact with safety limits."}
+          </p>
         </div>
-        <span className="rounded-full border border-emerald-800 bg-emerald-950/60 px-3 py-1 text-xs font-medium text-emerald-300">
-          Account secured
+        <span
+          className={`rounded-full border px-3 py-1 text-xs font-medium ${
+            mailTestMode
+              ? "border-orange-800 bg-orange-950/60 text-orange-300"
+              : "border-emerald-800 bg-emerald-950/60 text-emerald-300"
+          }`}
+        >
+          {mailTestMode ? "Test mode" : "Live sending"}
         </span>
       </header>
 
-      <section aria-label="Totals" className="grid grid-cols-4 gap-2 sm:gap-3">
+      <section aria-label="Send stats" className="grid grid-cols-4 gap-2">
         {stats.map((item) => (
           <div
             key={item.label}
-            className="rounded-xl border border-slate-800 bg-slate-900/60 px-2 py-3 text-center sm:px-4 sm:text-left"
+            className="rounded-xl border border-slate-800 bg-slate-900/60 px-2 py-2 text-center sm:px-3 sm:text-left"
           >
             <p className="text-[11px] uppercase tracking-wide text-slate-400 sm:text-xs">
               {item.label}
             </p>
-            <p className="mt-1 text-xl font-semibold sm:text-2xl">{item.value}</p>
+            <p className="mt-0.5 text-lg font-semibold sm:text-2xl">{item.value}</p>
           </div>
         ))}
       </section>
+      <p className="text-xs text-slate-400">
+        Open rate {pct(send.openRate)} · Bounce rate {pct(send.bounceRate)} (pauses over 2%) ·
+        Complaint rate {pct(send.complaintRate)} (pauses over 0.1%) · Complaints {send.complained}
+      </p>
 
-      <section className="grid gap-4 md:grid-cols-2">
+      <section className="grid gap-3 md:grid-cols-2">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
           <h2 className="text-sm font-semibold text-slate-200">Account</h2>
-          <dl className="mt-3 space-y-1.5 text-sm">
+          <dl className="mt-2.5 space-y-1.5 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-slate-400">Name</dt>
               <dd className="truncate font-medium">{user.name}</dd>
@@ -99,7 +126,7 @@ export default async function DashboardPage() {
 
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
           <h2 className="text-sm font-semibold text-slate-200">What comes next</h2>
-          <ul className="mt-3 space-y-2.5">
+          <ul className="mt-2.5 space-y-2">
             {NEXT_STEPS.map((step) => (
               <li key={step.title} className="flex gap-3">
                 <span className="mt-0.5 w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-orange-400">

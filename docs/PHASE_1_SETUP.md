@@ -87,6 +87,13 @@ Rules for keys:
 - `MAIL_OUTBOX_DIR` is an optional worker setting for the capture folder.
 - Run `npm run worker` in a second terminal, then `npm run smoke:worker` (38 checks) and `npm run smoke:phase4` (server + worker running).
 
+## Update after Phase 5
+
+- Live sending, batch send API, signed mail webhook and dashboard send stats are in place. Details: [PHASE_5_LIVE_SEND.md](PHASE_5_LIVE_SEND.md).
+- `POST /api/campaigns/[id]/send` queues up to 500 contacts per request. In test mode the worker still sends only to `TEST_INBOX`. For live sending set `MAIL_TEST_MODE=false` in `.env` and add a real `RESEND_API_KEY` and verified `MAIL_FROM`. The key is used by the worker only.
+- The webhook route `/api/webhooks/mail` needs `EMAIL_WEBHOOK_SECRET` (the Resend `whsec_...` signing secret). Add the public webhook URL in Resend and pick events `email.delivered`, `email.opened`, `email.clicked`, `email.bounced`, `email.complained`.
+- Run `npm run smoke:phase5` (49 checks, server + worker + local `EMAIL_WEBHOOK_SECRET`). No external API is called while `RESEND_API_KEY` is empty.
+
 ## Phase 1 verification
 
 | Check | Result |
