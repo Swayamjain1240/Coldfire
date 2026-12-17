@@ -94,6 +94,13 @@ Rules for keys:
 - The webhook route `/api/webhooks/mail` needs `EMAIL_WEBHOOK_SECRET` (the Resend `whsec_...` signing secret). Add the public webhook URL in Resend and pick events `email.delivered`, `email.opened`, `email.clicked`, `email.bounced`, `email.complained`.
 - Run `npm run smoke:phase5` (49 checks, server + worker + local `EMAIL_WEBHOOK_SECRET`). No external API is called while `RESEND_API_KEY` is empty.
 
+## Update after Phase 6
+
+- AI writing, mail checks and preview/approve are live. Details: [PHASE_6_AI.md](PHASE_6_AI.md).
+- Worker adds `AI_PROVIDER` (default `openai`), `AI_API_KEY` and `AI_MODEL` (worker only). While `AI_API_KEY` is empty the worker uses the local offline writer and no external API is called. With a real key, `AI_MODEL` is required. The web app never calls the AI provider.
+- New queue `q-generate` in the worker. New campaign **Preview** tab: write drafts, edit, approve, regenerate. Send on the Limits tab queues approved drafts first.
+- Run `npm run smoke:phase6` (84 checks, server + worker running, `AI_API_KEY` empty).
+
 ## Phase 1 verification
 
 | Check | Result |

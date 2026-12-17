@@ -45,7 +45,13 @@ export const POST = route(
       },
     });
 
-    const existingKeys = await computeExistingKeys({ prisma, campaignId: campaign.id });
+    // Keys of mail already approved or sent. Keys of the drafts below are added as
+    // each draft passes, so two similar drafts are not both approved.
+    const existingKeys = await computeExistingKeys({
+      prisma,
+      campaignId: campaign.id,
+      excludeStatuses: ["DRAFT", "NEEDS_REVIEW"],
+    });
     let approved = 0;
     let skipped = 0;
 

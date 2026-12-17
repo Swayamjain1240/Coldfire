@@ -22,6 +22,7 @@
     "smoke:worker": "node scripts/smoke-worker.mjs",
     "smoke:phase4": "bash scripts/smoke-phase4.sh",
     "smoke:phase5": "bash scripts/smoke-phase5.sh",
+    "smoke:phase6": "bash scripts/smoke-phase6.sh",
     "secrets": "bash scripts/check-secrets.sh"
   },
   "engines": {

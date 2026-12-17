@@ -8,8 +8,32 @@ import { apiRequest } from "@/lib/client-api";
 const TABS = [
   { id: "import", label: "Import" },
   { id: "contacts", label: "Contacts" },
+  { id: "preview", label: "Preview" },
   { id: "limits", label: "Limits" },
 ];
+
+const DRAFT_PAGE = 12;
+const DRAFT_BATCH = 25;
+const DRAFT_STATUS = {
+  DRAFT: { label: "Draft", className: "border-sky-800 bg-sky-950/60 text-sky-200" },
+  NEEDS_REVIEW: { label: "Needs review", className: "border-amber-800 bg-amber-950/60 text-amber-200" },
+  APPROVED: { label: "Approved", className: "border-emerald-800 bg-emerald-950/60 text-emerald-200" },
+};
+const CHECK_LABELS = {
+  EMPTY: "Subject and body are required",
+  SUBJECT: "Subject length is out of range",
+  LENGTH: "Body length is out of range",
+  CRLF: "Broken line break in subject or body",
+  PLACEHOLDER: "Unfilled placeholder text",
+  GREETING: "Greeting must use the contact first name",
+  FOOTER: "Footer must have your name, address and opt-out line",
+  NUMBER: "Number is not in your profile or contact data",
+  BANNED_CLAIM: "Claim about salary, visa or a guarantee",
+  LINK: "Too many links or a link shortener",
+  USED_FACTS: "Fact is not from your profile or contact data",
+  SIMILAR: "Too close to another mail in this campaign",
+  AI_ERROR: "Writer failed. A template draft is saved for review",
+};
 
 const REASON_LABELS = [
   { key: "INVALID", label: "Bad email" },
@@ -34,9 +58,157 @@ function countLines(text) {
   return text.split(/\r?\n/).filter((line) => line.trim()).length;
 }
 
-export default function CampaignWorkspace({ campaign, recentMessages = [], testMode = true }) {
+function issueText(code) {
+  if (CHECK_LABELS[code]) return CHECK_LABELS[code];
+  if (code.startsWith("AI_ERROR")) return CHECK_LABELS.AI_ERROR;
+  return code;
+}
+
+export default function CampaignWorkspace({ campaign, recentMessages = [], drafts: initialDrafts = [], testMode = true }) {
   const router = useRouter();
   const [tab, setTab] = useState("import");
+
+  // Preview / approve state. Local edits sit on top of the server drafts, so a
+  // router.refresh() shows fresh worker results without a sync effect.
+  const [draftEdits, setDraftEdits] = useState({});
+  const drafts = initialDrafts.map((draft) => ({ ...draft, ...(draftEdits[draft.id] ?? {}) }));
+  const [draftBusy, setDraftBusy] = useState("");
+  const [draftError, setDraftError] = useState("");
+  const [draftNotice, setDraftNotice] = useState("");
+
+  function clearDraftEdit(id) {
+    setDraftEdits((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
+  function refreshLater() {
+    for (const ms of [1500, 3500, 6000]) {
+      window.setTimeout(() => router.refresh(), ms);
+    }
+  }
+
+  async function generateDrafts() {
+    if (draftBusy) return;
+    setDraftBusy("generate");
+    setDraftError("");
+    setDraftNotice("");
+    const result = await apiRequest(`/api/campaigns/${campaign.id}/generate`, {
+      method: "POST",
+      body: { limit: DRAFT_BATCH },
+    });
+    setDraftBusy("");
+    if (!result.ok) {
+      setDraftError(result.error?.message ?? "Could not queue drafts. Try again.");
+      return;
+    }
+    setDraftNotice(
+      `Queued ${result.data.queued} drafts. The worker writes them in a few seconds. ${result.data.remaining} contacts left.`,
+    );
+    refreshLater();
+  }
+
+  async function approveAllDrafts() {
+    if (draftBusy) return;
+    setDraftBusy("approve-all");
+    setDraftError("");
+    setDraftNotice("");
+    const result = await apiRequest(`/api/campaigns/${campaign.id}/approve-all`, {
+      method: "POST",
+      body: {},
+    });
+    setDraftBusy("");
+    if (!result.ok) {
+      setDraftError(result.error?.message ?? "Could not approve drafts. Try again.");
+      return;
+    }
+    setDraftNotice(
+      `Approved ${result.data.approved} drafts. Skipped ${result.data.skipped} that failed checks.`,
+    );
+    router.refresh();
+  }
+
+  function changeDraft(id, field, value) {
+    setDraftEdits((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [field]: value } }));
+  }
+
+  async function saveDraft(draft) {
+    const result = await apiRequest(`/api/messages/${draft.id}`, {
+      method: "PATCH",
+      body: { subject: draft.subject, body: draft.body },
+    });
+    if (!result.ok) {
+      const detail = result.error?.fields
+        ? Object.values(result.error.fields).join(" ")
+        : "";
+      setDraftError([result.error?.message ?? "Could not save the draft.", detail].filter(Boolean).join(" "));
+      return false;
+    }
+    clearDraftEdit(draft.id);
+    return true;
+  }
+
+  async function handleSaveDraft(draft) {
+    if (draftBusy) return;
+    setDraftBusy(`save:${draft.id}`);
+    setDraftError("");
+    setDraftNotice("");
+    const ok = await saveDraft(draft);
+    setDraftBusy("");
+    if (ok) {
+      setDraftNotice("Draft saved.");
+      router.refresh();
+    }
+  }
+
+  async function handleApproveDraft(draft) {
+    if (draftBusy) return;
+    setDraftBusy(`approve:${draft.id}`);
+    setDraftError("");
+    setDraftNotice("");
+    // Save any edit first, then approve the saved text.
+    const saved = await saveDraft(draft);
+    if (!saved) {
+      setDraftBusy("");
+      return;
+    }
+    const result = await apiRequest(`/api/messages/${draft.id}/approve`, {
+      method: "PATCH",
+      body: {},
+    });
+    setDraftBusy("");
+    if (!result.ok) {
+      const detail = result.error?.fields
+        ? Object.values(result.error.fields).join(" ")
+        : "";
+      setDraftError([result.error?.message ?? "Could not approve the draft.", detail].filter(Boolean).join(" "));
+      return;
+    }
+    setDraftEdits((prev) => ({ ...prev, [draft.id]: { ...(prev[draft.id] ?? {}), status: "APPROVED", lastError: null } }));
+    setDraftNotice("Draft approved. It sends first when you queue the campaign on the Limits tab.");
+    router.refresh();
+  }
+
+  async function handleRegenerateDraft(draft) {
+    if (draftBusy) return;
+    setDraftBusy(`regen:${draft.id}`);
+    setDraftError("");
+    setDraftNotice("");
+    const result = await apiRequest(`/api/messages/${draft.id}/regenerate`, {
+      method: "POST",
+      body: {},
+    });
+    setDraftBusy("");
+    if (!result.ok) {
+      setDraftError(result.error?.message ?? "Could not queue a new draft.");
+      return;
+    }
+    clearDraftEdit(draft.id);
+    setDraftNotice("Queued a new draft. The worker writes it in a few seconds.");
+    refreshLater();
+  }
 
   // Test send state
   const [testBusy, setTestBusy] = useState(false);
@@ -419,6 +591,156 @@ export default function CampaignWorkspace({ campaign, recentMessages = [], testM
               {contactsBusy ? "Loading..." : "Next"}
             </button>
           </div>
+        </section>
+      ) : null}
+
+      {tab === "preview" ? (
+        <section
+          role="tabpanel"
+          id="panel-preview"
+          aria-labelledby="tab-preview"
+          className="mt-3 flex min-h-0 flex-1 flex-col rounded-xl border border-slate-800 bg-slate-900/60 p-4"
+        >
+          {draftError ? (
+            <p
+              role="alert"
+              className="mb-2 shrink-0 rounded-lg border border-red-900 bg-red-950/60 px-3 py-2 text-sm text-red-300"
+            >
+              {draftError}
+            </p>
+          ) : null}
+          {draftNotice ? (
+            <p
+              role="status"
+              className="mb-2 shrink-0 rounded-lg border border-emerald-900 bg-emerald-950/60 px-3 py-2 text-sm text-emerald-200"
+            >
+              {draftNotice}
+            </p>
+          ) : null}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-400">
+              Write personal drafts, check them, edit and approve. Approved drafts send first from the
+              Limits tab. Mail that fails checks stays in review until you fix it.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={generateDrafts}
+                disabled={draftBusy !== ""}
+                className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {draftBusy === "generate" ? "Queueing..." : `Write next ${DRAFT_BATCH} drafts`}
+              </button>
+              <button
+                type="button"
+                onClick={approveAllDrafts}
+                disabled={draftBusy !== "" || drafts.length === 0}
+                className="rounded-lg border border-emerald-600 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {draftBusy === "approve-all" ? "Approving..." : "Approve all that pass"}
+              </button>
+            </div>
+          </div>
+
+          {drafts.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-400">
+              No drafts yet. Press &quot;Write next drafts&quot; to queue one mail per contact. The
+              worker writes them with your profile and the contact data.
+            </p>
+          ) : (
+            <div className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+              {drafts.map((draft) => {
+                const status = DRAFT_STATUS[draft.status] ?? DRAFT_STATUS.DRAFT;
+                const locked = draft.status === "APPROVED";
+                const codes = draft.lastError
+                  ? draft.lastError.split(",").filter(Boolean)
+                  : [];
+                return (
+                  <article
+                    key={draft.id}
+                    className="rounded-lg border border-slate-800 bg-slate-950 p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-xs text-slate-200">{draft.contactEmail}</p>
+                        <p className="truncate text-[11px] text-slate-400">
+                          {[draft.contactName, draft.contactCompany].filter(Boolean).join(" · ") || "No name"}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${status.className}`}
+                      >
+                        {status.label}
+                      </span>
+                    </div>
+
+                    {codes.length > 0 ? (
+                      <ul className="mt-2 space-y-0.5 rounded-md border border-amber-900 bg-amber-950/40 px-2 py-1.5 text-[11px] text-amber-200">
+                        {codes.map((code, index) => (
+                          <li key={`${code}-${index}`}>{issueText(code)}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+
+                    <label className="mt-2 block text-[11px] uppercase tracking-wide text-slate-400">
+                      Subject
+                      <input
+                        type="text"
+                        value={draft.subject}
+                        maxLength={120}
+                        disabled={locked}
+                        onChange={(event) => changeDraft(draft.id, "subject", event.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100 outline-none disabled:opacity-70 focus:ring-2 focus:ring-orange-500/60"
+                      />
+                    </label>
+                    <label className="mt-2 block text-[11px] uppercase tracking-wide text-slate-400">
+                      Body
+                      <textarea
+                        value={draft.body}
+                        rows={6}
+                        maxLength={5000}
+                        disabled={locked}
+                        onChange={(event) => changeDraft(draft.id, "body", event.target.value)}
+                        className="mt-1 w-full resize-y rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-xs leading-relaxed text-slate-100 outline-none disabled:opacity-70 focus:ring-2 focus:ring-orange-500/60"
+                      />
+                    </label>
+
+                    {!locked ? (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveDraft(draft)}
+                          disabled={draftBusy !== ""}
+                          className="rounded-md border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {draftBusy === `save:${draft.id}` ? "Saving..." : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleApproveDraft(draft)}
+                          disabled={draftBusy !== ""}
+                          className="rounded-md bg-emerald-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {draftBusy === `approve:${draft.id}` ? "Approving..." : "Approve"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRegenerateDraft(draft)}
+                          disabled={draftBusy !== ""}
+                          className="rounded-md border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {draftBusy === `regen:${draft.id}` ? "Queueing..." : "Regenerate"}
+                        </button>
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-2 shrink-0 text-[11px] text-slate-500">
+            Latest {DRAFT_PAGE} drafts shown. Approved mail cannot be edited.
+          </p>
         </section>
       ) : null}
 

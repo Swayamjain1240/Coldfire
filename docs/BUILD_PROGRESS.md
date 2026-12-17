@@ -11,8 +11,8 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 | 3 | Sender profile, campaign, import cleaner | Done |
 | 4 | Queue, worker, safety limits (test mode) | Done |
 | 5 | Live sending, webhook, dashboard | Done |
-| 6 | AI writing, checks, preview/approve | Next |
-| 7 | Reply detection, labels, follow-up | Not started |
+| 6 | AI writing, checks, preview/approve | Done |
+| 7 | Reply detection, labels, follow-up | Next |
 | 8 | Hardening, DNS gate, warm-up, real test | Not started |
 
 ## Phase 1 wrap-up (2026-12-15)
@@ -150,6 +150,36 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - No visual browser check of the dashboard or the Limits tab.
 - AI writing, preview/approve arrive in Phase 6.
 
+## Phase 6 wrap-up (2026-12-17)
+
+**Done**
+- `packages/core`: `checks.js` (12 check codes: footer, numbers, banned claims, links, placeholders, greeting, used facts, similarity key), `NEEDS_REVIEW` status + transitions, `generateSchema` (limit 1..200) and `messageEditSchema`, `GENERATE_QUEUE_NAME = "q-generate"`.
+- `packages/ai`: prompt with prompt-injection guard, validation of JSON output and facts, offline writer (default when `AI_API_KEY` is empty, no network), OpenAI chat writer (JSON output, temperature 0.4, token cap, 20 s timeout, no redirects, retryable vs hard errors), `createWriterFromConfig`.
+- Migration `20261217143000_phase6_ai_drafts`: `MessageStatus.NEEDS_REVIEW`, events `GENERATED`, `CHECK_FAILED`, `APPROVED`.
+- Worker: `q-generate` worker (concurrency 2) with retry once, one repair pass with the issue list, `DRAFT` or `NEEDS_REVIEW`, template fallback on writer error, similarity guard against all campaign mail, idempotency key `ai:<campaignId>:<contactId>`. Worker env adds `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` (names only in errors).
+- Web APIs: generate, edit, approve, regenerate, approve-all, and `send` queues approved drafts first (falls back to Phase 5 template send when no approved mail exists). All with auth, CSRF, owner check, rate limits and audit rows. Approve re-runs the checks against all other campaign mail, drafts included.
+- UI: Preview tab (generate batch, approve all that pass, draft cards with status badge, issue labels, subject/body edit, Save/Approve/Regenerate, read-only when approved).
+- Tests: `packages/core/test/checks.test.js`, `packages/ai/test/writer.test.js`, new env tests, 19 new draft checks in `scripts/smoke-worker.mjs`, `scripts/smoke-phase6.sh` (84 checks, `npm run smoke:phase6`).
+- Docs: `docs/PHASE_6_AI.md` (with OpenAI rule 22 notice), README, setup guide, this file, standards audit log.
+
+**Checks**
+- `npm run lint`: pass.
+- `npm test`: 96 pass, 0 fail.
+- `npm run build`: pass.
+- `npm run smoke:worker`: 63 pass, 0 fail.
+- `npm run smoke:phase6`: 84 pass, 0 fail (dev server + worker, offline writer, `AI_API_KEY` empty). Covers generate guards, drafts + events, edit/approve/regenerate guards, footer failure, similar draft -> NEEDS_REVIEW, edit fix -> approve, approve-all, approved send in test mode, page Preview tab.
+- `npm run smoke:auth` 37, `smoke:phase3` 59, `smoke:phase4` 34, `smoke:phase5` 49: all pass.
+- `bash scripts/check-secrets.sh`: clean. `npm audit`: 0 vulnerabilities.
+
+**Fixes during tests**
+- Approve check now compares against all other campaign mail (drafts too), so two similar drafts cannot both be approved. Approve-all excludes the drafts being approved from the base key list and adds each as it passes.
+- Generate rate limit set to 10/min per user (smoke test guards plus two batches fit under it).
+
+**Not checked / not done**
+- No real OpenAI call: `AI_API_KEY` is empty. Request shape, JSON parsing and error handling are checked with a stub fetch in unit tests.
+- No visual browser check of the Preview tab. One-viewport fit is by CSS design only (the draft list scrolls inside the panel).
+- Offline writer makes at most two distinct bodies per campaign; other contacts hit `SIMILAR` and need an edit, regenerate or a real AI key.
+
 ## Dependency fix (2026-12-17)
 
 - Fixed the 4 high `npm audit` issues in the Prisma CLI tooling without a Prisma major upgrade: root npm overrides pin `deepmerge-ts` 8.0.2 and `effect` 3.22.6 while Prisma stays at 6.19.3. Lockfile regenerated and installed with `npm ci`. See `docs/adr/0002-prisma-tooling-dependency-overrides.md`.
@@ -164,3 +194,5 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - Phase 3: `606f91e` cleaner+suppression+schemas, `0bfbbc6` profile/resume/campaign/import APIs, `40835d7` screens, smoke test + Phase 3 docs.
 - Phase 4: `4756cfd` safety rules+template+mailer adapters, `6ef030d` BullMQ queue+worker+test-send API, `2db174c` Limits tab UI, smoke-phase4 + Phase 4 docs.
 - Phase 5: `8e2d03d` signed mail webhook + event handling + shared health check, `492754a` batch send API + Limits tab send button + live-mode worker checks, final commit: dashboard send stats, smoke-phase5 + Phase 5 docs.
+- Audit fix: `f85e323` override vulnerable Prisma tooling deps and load root env in web.
+- Phase 6: `5d4f233` AI writer package + mail checks + draft states, `a4e7d28` draft generation worker + review APIs + approved send path, final commit: Preview tab, smoke-phase6 + Phase 6 docs.

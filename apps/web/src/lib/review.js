@@ -1,25 +1,21 @@
 import { mailSimilarityKey, runMailChecks } from "@coldfire/core";
 
 // Review helpers: similarity keys for the campaign and final checks before approve.
+// Keys cover every message with a body in the campaign (drafts too), so two
+// near-identical drafts can never both be approved.
 
-export const REVIEWED_STATUSES = [
-  "APPROVED",
-  "QUEUED",
-  "SENDING",
-  "SENT",
-  "DELIVERED",
-  "OPENED",
-  "REPLIED",
-  "BOUNCED",
-];
-
-export async function computeExistingKeys({ prisma, campaignId, excludeMessageId = null } = {}) {
+export async function computeExistingKeys({
+  prisma,
+  campaignId,
+  excludeMessageId = null,
+  excludeStatuses = null,
+} = {}) {
   const rows = await prisma.message.findMany({
     where: {
       campaignId,
-      status: { in: REVIEWED_STATUSES },
-      body: { not: "" },
       ...(excludeMessageId ? { id: { not: excludeMessageId } } : {}),
+      ...(excludeStatuses ? { status: { notIn: excludeStatuses } } : {}),
+      body: { not: "" },
     },
     orderBy: { createdAt: "desc" },
     take: 100,

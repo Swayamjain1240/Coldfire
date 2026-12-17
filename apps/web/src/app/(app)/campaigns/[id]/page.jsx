@@ -29,6 +29,33 @@ export default async function CampaignPage({ params }) {
   });
   if (!row) notFound();
 
+  const draftRows = await prisma.message.findMany({
+    where: {
+      campaignId: row.id,
+      status: { in: ["DRAFT", "NEEDS_REVIEW", "APPROVED"] },
+    },
+    orderBy: [{ createdAt: "desc" }],
+    take: 12,
+    select: {
+      id: true,
+      status: true,
+      subject: true,
+      body: true,
+      lastError: true,
+      contact: { select: { email: true, name: true, company: true } },
+    },
+  });
+  const drafts = draftRows.map((draft) => ({
+    id: draft.id,
+    status: draft.status,
+    subject: draft.subject,
+    body: draft.body,
+    lastError: draft.lastError,
+    contactEmail: draft.contact.email,
+    contactName: draft.contact.name,
+    contactCompany: draft.contact.company,
+  }));
+
   const messages = await prisma.message.findMany({
     where: { campaignId: row.id },
     orderBy: { createdAt: "desc" },
@@ -66,6 +93,7 @@ export default async function CampaignPage({ params }) {
     <CampaignWorkspace
       campaign={campaign}
       recentMessages={recentMessages}
+      drafts={drafts}
       testMode={mailTestMode}
     />
   );
