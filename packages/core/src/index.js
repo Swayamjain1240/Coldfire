@@ -9,3 +9,4 @@ export * from "./templates.js";
 export * from "./webhook.js";
 export * from "./campaign-health.js";
 export * from "./stats.js";
+export * from "./checks.js";

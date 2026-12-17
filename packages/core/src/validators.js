@@ -139,6 +139,37 @@ export const sendSchema = z
   })
   .strict();
 
+// AI draft generation: queue up to 200 contacts per request.
+export const generateSchema = z
+  .object({
+    limit: z
+      .number()
+      .int("Limit must be a whole number.")
+      .min(1, "Limit must be at least 1.")
+      .max(200, "Limit must be at most 200.")
+      .optional()
+      .default(50),
+  })
+  .strict();
+
+// Manual edit of a draft before approve.
+export const messageEditSchema = z
+  .object({
+    subject: z
+      .string()
+      .trim()
+      .min(1, "Subject is required.")
+      .max(120, "Subject must be at most 120 characters.")
+      .refine((value) => !/[\r\n]/.test(value), "Subject must be one line."),
+    body: z
+      .string()
+      .trim()
+      .min(1, "Body is required.")
+      .max(5000, "Body must be at most 5000 characters.")
+      .refine((value) => !value.includes("\r"), "Body has a broken line break."),
+  })
+  .strict();
+
 // Small helper for API routes: parse with a schema, return data or a field map.
 export function parseInput(schema, input) {
   const result = schema.safeParse(input);

@@ -33,6 +33,7 @@ enum ContactStatus {
 
 enum MessageStatus {
   DRAFT
+  NEEDS_REVIEW
   APPROVED
   QUEUED
   SENDING
@@ -46,6 +47,9 @@ enum MessageStatus {
 }
 
 enum EventType {
+  GENERATED
+  CHECK_FAILED
+  APPROVED
   QUEUED
   SENDING
   SENT

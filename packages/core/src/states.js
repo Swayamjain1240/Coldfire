@@ -6,6 +6,7 @@ import { ROLES } from "./constants.js";
 
 export const MESSAGE_STATES = Object.freeze({
   DRAFT: "DRAFT",
+  NEEDS_REVIEW: "NEEDS_REVIEW",
   APPROVED: "APPROVED",
   QUEUED: "QUEUED",
   SENDING: "SENDING",
@@ -19,7 +20,8 @@ export const MESSAGE_STATES = Object.freeze({
 });
 
 const TRANSITIONS = Object.freeze({
-  DRAFT: ["APPROVED", "STOPPED"],
+  DRAFT: ["APPROVED", "NEEDS_REVIEW", "STOPPED"],
+  NEEDS_REVIEW: ["APPROVED", "DRAFT", "STOPPED"],
   APPROVED: ["QUEUED", "DRAFT", "STOPPED"],
   QUEUED: ["SENDING", "APPROVED", "STOPPED", "FAILED"],
   SENDING: ["SENT", "FAILED", "BOUNCED", "STOPPED"],
