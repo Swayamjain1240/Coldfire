@@ -19,6 +19,7 @@ const REASON_LABELS = [
 ];
 
 const CONTACTS_PAGE_SIZE = 10;
+const SEND_BATCH = 100;
 
 function csvCell(value) {
   let text = String(value ?? "")
@@ -41,6 +42,40 @@ export default function CampaignWorkspace({ campaign, recentMessages = [], testM
   const [testBusy, setTestBusy] = useState(false);
   const [testError, setTestError] = useState("");
   const [testNotice, setTestNotice] = useState("");
+
+  // Batch send state (live or test mode, the worker applies the mode)
+  const [sendBusy, setSendBusy] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [sendNotice, setSendNotice] = useState("");
+
+  async function queueBatch() {
+    if (sendBusy) return;
+    if (!testMode) {
+      const go = window.confirm(
+        `Queue up to ${SEND_BATCH} real mails now? Daily limit, warm-up and gaps still apply.`,
+      );
+      if (!go) return;
+    }
+    setSendBusy(true);
+    setSendError("");
+    setSendNotice("");
+    const result = await apiRequest(`/api/campaigns/${campaign.id}/send`, {
+      method: "POST",
+      body: { limit: SEND_BATCH },
+    });
+    setSendBusy(false);
+    if (!result.ok) {
+      setSendError(result.error?.message ?? "Could not queue the mails. Try again.");
+      return;
+    }
+    const { queued, remaining, live } = result.data;
+    setSendNotice(
+      live
+        ? `Queued ${queued} live mails. ${remaining} contacts left.`
+        : `Queued ${queued} mails in test mode. Every mail goes to TEST_INBOX. ${remaining} contacts left.`,
+    );
+    router.refresh();
+  }
 
   async function queueTestMail() {
     if (testBusy) return;
@@ -417,7 +452,7 @@ export default function CampaignWorkspace({ campaign, recentMessages = [], testM
           <div className="mt-3 rounded-lg border border-orange-900 bg-orange-950/40 px-3 py-2 text-xs text-orange-200">
             {testMode
               ? "Test mode is on. Every mail goes to TEST_INBOX, never to the contact."
-              : "Live sending arrives in Phase 5."}
+              : "Live sending is on. Mail goes to each contact. Limits, gaps and suppression still apply."}
           </div>
           {testError ? (
             <p
@@ -435,6 +470,22 @@ export default function CampaignWorkspace({ campaign, recentMessages = [], testM
               {testNotice}
             </p>
           ) : null}
+          {sendError ? (
+            <p
+              role="alert"
+              className="mt-3 rounded-lg border border-red-900 bg-red-950/60 px-3 py-2 text-sm text-red-300"
+            >
+              {sendError}
+            </p>
+          ) : null}
+          {sendNotice ? (
+            <p
+              role="status"
+              className="mt-3 rounded-lg border border-emerald-900 bg-emerald-950/60 px-3 py-2 text-sm text-emerald-200"
+            >
+              {sendNotice}
+            </p>
+          ) : null}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-400">
               Queue one test mail for the next contact without a message. Gaps and limits still apply.
@@ -446,6 +497,19 @@ export default function CampaignWorkspace({ campaign, recentMessages = [], testM
               className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {testBusy ? "Queueing..." : "Queue test mail"}
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
+            <p className="text-xs text-slate-400">
+              Queue up to {SEND_BATCH} contacts without a message. Limits, gaps and suppression still apply.
+            </p>
+            <button
+              type="button"
+              onClick={queueBatch}
+              disabled={sendBusy}
+              className="rounded-lg border border-orange-500 px-3 py-2 text-xs font-semibold text-orange-300 hover:bg-orange-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {sendBusy ? "Queueing..." : testMode ? `Queue next ${SEND_BATCH} (test)` : `Send next ${SEND_BATCH} (live)`}
             </button>
           </div>
 

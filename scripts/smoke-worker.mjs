@@ -67,7 +67,8 @@ redis.on("error", () => {});
 let userId = null;
 let campaignId = null;
 let campaign2Id = null;
-const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io"];
+let campaign3Id = null;
+const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io", "live.io"];
 
 async function cleanupRedis() {
   const patterns = [];
@@ -76,6 +77,9 @@ async function cleanupRedis() {
   }
   if (campaign2Id) {
     patterns.push(`rl:day:${campaign2Id}:*`, `rl:gap:${campaign2Id}`);
+  }
+  if (campaign3Id) {
+    patterns.push(`rl:day:${campaign3Id}:*`, `rl:gap:${campaign3Id}`);
   }
   if (userId) patterns.push(`rl:mailbox:${userId}:*`);
   for (const domain of domains) patterns.push(`rl:domain:${domain}`);
@@ -400,6 +404,67 @@ async function main() {
   await queue.close();
   await queueConn.quit();
   await workerConn.quit();
+
+  // 10. Live mode (MAIL_TEST_MODE=false): no redirect, no [TEST] prefix.
+  // Uses a stub mailer so no external API is called.
+  const campaign3 = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke live ${stamp}`,
+      status: "SENDING",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: false,
+    },
+    select: { id: true },
+  });
+  campaign3Id = campaign3.id;
+  const liveContact = await prisma.contact.create({
+    data: { campaignId: campaign3Id, email: "hr@live.io", name: "Live One", status: "VALID" },
+    select: { id: true, email: true, name: true },
+  });
+  const liveMail = buildTestMail({ profile, contact: liveContact });
+  const liveMsg = await prisma.message.create({
+    data: {
+      campaignId: campaign3Id,
+      contactId: liveContact.id,
+      userId,
+      subject: liveMail.subject,
+      body: liveMail.text,
+      status: "QUEUED",
+      idempotencyKey: `smoke:${campaign3Id}:${liveContact.id}`,
+    },
+    select: { id: true },
+  });
+  await cleanupRedis();
+  let liveSeen = null;
+  const stubMailer = {
+    name: "stub",
+    async send(mail, opts) {
+      liveSeen = { mail, opts };
+      return { id: "stub-live-1", provider: "stub" };
+    },
+  };
+  const liveEnv = { ...env, testMode: false, testInbox: "" };
+  const liveProcessor = createSendProcessor({
+    prisma,
+    redis,
+    mailer: stubMailer,
+    env: liveEnv,
+    now: () => nowValue,
+    rng: () => 0.5,
+    logger: () => {},
+  });
+  const liveResult = await liveProcessor.processSendJob({ data: { messageId: liveMsg.id } });
+  check("live mode sends the job", liveResult.action, "sent");
+  check("live mode keeps the real recipient", liveSeen?.mail?.to, "hr@live.io");
+  check("live mode does not redirect", [liveSeen?.mail?.redirected, liveResult.testMode], [false, false]);
+  check("live mode has no [TEST] prefix", liveSeen?.mail?.subject, "Quick intro");
+  check("live mode keeps the idempotency key", liveSeen?.opts?.idempotencyKey, `smoke:${campaign3Id}:${liveContact.id}`);
+  const liveRow = await prisma.message.findUnique({ where: { id: liveMsg.id } });
+  check("live mode message is SENT with provider id", [liveRow.status, liveRow.providerMessageId], ["SENT", "stub-live-1"]);
 
   console.log("----");
   console.log(`PASS=${pass} FAIL=${failn} (user: worker-smoke-${stamp}@example.com)`);
