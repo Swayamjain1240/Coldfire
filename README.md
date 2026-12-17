@@ -2,7 +2,7 @@
 
 Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses and upload your resume. The agent writes one personal mail per contact and sends them slowly and safely. A dashboard shows sent, delivered, opened, replied and bounced mail.
 
-**Status:** Phase 3 done (sender profile, resume upload, campaigns and import cleaner). Phase 4 (queue, worker and safety limits in test mode) starts next. No mail is sent yet.
+**Status:** Phase 4 done (BullMQ queue, worker and safety limits in test mode). Test mail goes only to your `TEST_INBOX` through a local capture outbox. Phase 5 (live sending, webhook, dashboard) starts next.
 
 ## Design docs
 
@@ -14,6 +14,7 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 - [Phase 1 setup guide and account checklist](docs/PHASE_1_SETUP.md)
 - [Phase 2 auth and security design](docs/PHASE_2_AUTH.md)
 - [Phase 3 profile, campaign and import cleaner](docs/PHASE_3_CAMPAIGNS.md)
+- [Phase 4 queue, worker and safety limits](docs/PHASE_4_WORKER.md)
 - [Build progress](docs/BUILD_PROGRESS.md)
 
 ## Local setup
@@ -37,6 +38,8 @@ npm test                 # unit tests
 npm run build
 npm run smoke:auth       # 37 auth/security checks against the dev server
 npm run smoke:phase3     # 59 profile/campaign/import checks
+npm run smoke:worker     # 38 queue/worker/safety checks in test mode
+npm run smoke:phase4     # test-send API + worker + outbox (server and worker running)
 npm run secrets          # scan tree + git history for secrets
 ```
 
@@ -56,12 +59,12 @@ apps/web          Next.js 16 (JavaScript) + Tailwind CSS 4
   src/app         screens: /, /signin, /signup, /dashboard, /profile, /campaigns + API routes
   src/proxy.js    route guard, nonce CSP, CSRF cookie, CORS allow list
   src/lib         env, session, csrf, rate limit, password, audit, api helper, storage
-apps/worker       Node.js worker (queues arrive in Phase 4)
+apps/worker       Node.js BullMQ worker (queue q-send, safety limits, test mode)
 packages/db       Prisma schema + client + migrations
 packages/core     shared pure rules: states, limits, validators, cleaner, http helpers
-packages/mailer   provider adapter with test-mode wrapper (Phase 5)
+packages/mailer   mailer adapter: test-mode wrapper, capture outbox, Resend (Phase 5)
 packages/ai       AI writer, prompts, checker (Phase 6)
-scripts/          design doc builders, secret scan, auth and Phase 3 smoke tests
+scripts/          design doc builders, secret scan, smoke tests (auth, phase 3, worker, phase 4)
 docs/             design PDF, standards, ADRs, phase docs, progress
 ```
 

@@ -42,7 +42,9 @@ export const POST = route(
     if (!campaign) {
       throw new AppError(ERROR_CODES.NOT_FOUND, "Campaign not found.");
     }
-    if (["PAUSED", "STOPPED", "COMPLETED"].includes(campaign.status)) {
+    // COMPLETED is allowed here: in test mode a campaign can get more test mail.
+    // Paused and stopped campaigns must not send.
+    if (["PAUSED", "STOPPED"].includes(campaign.status)) {
       throw new AppError(
         ERROR_CODES.VALIDATION_FAILED,
         `This campaign is ${campaign.status.toLowerCase()}. Import contacts in a new campaign to test again.`,

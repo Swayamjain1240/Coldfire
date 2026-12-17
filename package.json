@@ -20,6 +20,7 @@
     "smoke:auth": "bash scripts/smoke-auth.sh",
     "smoke:phase3": "bash scripts/smoke-phase3.sh",
     "smoke:worker": "node scripts/smoke-worker.mjs",
+    "smoke:phase4": "bash scripts/smoke-phase4.sh",
     "secrets": "bash scripts/check-secrets.sh"
   },
   "engines": {

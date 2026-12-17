@@ -79,6 +79,14 @@ Rules for keys:
 - Resume upload currently uses a private local folder (`.data/resumes`, gitignored) in development. The S3/R2 driver is still waiting for the user's `S3_*` keys. No external API is called yet.
 - Run `npm run smoke:phase3` (dev server running) for 59 Phase 3 checks.
 
+## Update after Phase 4
+
+- The worker now runs BullMQ queue `q-send` and sends test mail through the safety rules. Details: [PHASE_4_WORKER.md](PHASE_4_WORKER.md).
+- Set `TEST_INBOX` in `.env` to your own test inbox. The worker does not start without it while `MAIL_TEST_MODE=true`.
+- In test mode without `RESEND_API_KEY`, the worker uses the capture transport: mail is written as JSON files in `.data/outbox` (gitignored). No external API is called. Resend is planned for live sending in Phase 5; the key goes in `RESEND_API_KEY` and is used only by the worker.
+- `MAIL_OUTBOX_DIR` is an optional worker setting for the capture folder.
+- Run `npm run worker` in a second terminal, then `npm run smoke:worker` (38 checks) and `npm run smoke:phase4` (server + worker running).
+
 ## Phase 1 verification
 
 | Check | Result |

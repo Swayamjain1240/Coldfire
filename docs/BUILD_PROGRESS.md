@@ -9,8 +9,8 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 | 1 | Project setup, accounts list, domain plan | Done (accounts await user) |
 | 2 | Database, app skeleton, auth | Done |
 | 3 | Sender profile, campaign, import cleaner | Done |
-| 4 | Queue, worker, safety limits (test mode) | Next |
-| 5 | Live sending, webhook, dashboard | Not started |
+| 4 | Queue, worker, safety limits (test mode) | Done |
+| 5 | Live sending, webhook, dashboard | Next |
 | 6 | AI writing, checks, preview/approve | Not started |
 | 7 | Reply detection, labels, follow-up | Not started |
 | 8 | Hardening, DNS gate, warm-up, real test | Not started |
@@ -99,9 +99,38 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - No suppression screen, campaign edit or delete yet.
 - No external API calls yet. No mail is sent.
 
+## Phase 4 wrap-up (2026-12-16)
+
+**Done**
+- `packages/core/src/safety.js`: daily cap (25, warm-up 10), hourly cap (30 per mailbox), random gap 120-300 s, 1 mail per domain per 60 s, bounce >2% / complaint >0.1% pause rule, retry backoff 5 min / 30 min / 2 h, test-mode rewrite helpers.
+- `packages/mailer`: `prepareMail`, capture transport (private local outbox `.data/outbox`), Resend adapter (not called while `RESEND_API_KEY` is empty).
+- `apps/worker`: worker on BullMQ queue `q-send`, atomic `QUEUED -> SENDING` claim, suppression check, safety gate, retry with backoff, campaign health check + auto-pause, JSON logs, clean shutdown.
+- Web: `POST /api/campaigns/[id]/test-send`, BullMQ producer, Limits tab test-send button + latest messages table, test-mode notice.
+- Tests: `packages/core/test/safety.test.js`, `packages/mailer/test/mailer.test.js`, `apps/worker/test/env.test.js`; `scripts/smoke-worker.mjs` (38 checks); `scripts/smoke-phase4.sh`.
+- Docs: `docs/PHASE_4_WORKER.md`, README, setup guide, this file, standards audit log.
+
+**Checks**
+- `npm run lint`: pass.
+- `npm test`: 61 pass, 0 fail.
+- `npm run build`: pass.
+- `npm run smoke:worker`: 38 pass, 0 fail.
+- `npm run smoke:phase4`: 34 pass, 0 fail (dev server + worker running). Covers auth/CSRF/owner checks, zod limits, queue + worker send, `TEST_INBOX` rewrite in the capture outbox, `[TEST]` subject, gap delay on the second mail, audit rows, paused campaign refusal and the campaign page.
+- `npm run smoke:auth`: 37 pass, 0 fail. `npm run smoke:phase3`: 59 pass, 0 fail.
+- `bash scripts/check-secrets.sh`: clean.
+
+**Fixes during tests**
+- Smoke script: the first imported contact can be either address (same `createdAt`), so it reads the sent address from the DB.
+- Test-send route now accepts a `COMPLETED` campaign in test mode, so a second test mail can run after the first one completes the campaign. Paused and stopped campaigns are still refused.
+
+**Not checked / not done**
+- No visual browser check of the updated Limits tab.
+- No live send and no external API call. Resend is planned for Phase 5 (`RESEND_API_KEY`, `MAIL_FROM`, worker only; capture transport used now).
+- Webhook, dashboard send stats and AI writing are not built yet.
+
 ## Commit log (main)
 
 - Phase 0 (repo baseline): `1c40ed0` docs, `b1c8f4f` README+gitignore, `4f5c89c` standards+ADR, `7923e0b` secret scan.
 - Phase 1: `3706ecb` workspace+web scaffold, `29c3fe8` setup docs+progress.
 - Phase 2: `125fa31` schema+core, `da3b768` secret scan fix, `4905f4e` auth+security, `9ce76e3` app screens + Phase 2 docs.
-- Phase 3: `606f91e` cleaner+suppression+schemas, `0bfbbc6` profile/resume/campaign/import APIs, final commit: screens, smoke test + Phase 3 docs.
+- Phase 3: `606f91e` cleaner+suppression+schemas, `0bfbbc6` profile/resume/campaign/import APIs, `40835d7` screens, smoke test + Phase 3 docs.
+- Phase 4: `4756cfd` safety rules+template+mailer adapters, `6ef030d` BullMQ queue+worker+test-send API, final commit: Limits tab UI, smoke-phase4 + Phase 4 docs.

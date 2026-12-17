@@ -33,9 +33,32 @@ function countLines(text) {
   return text.split(/\r?\n/).filter((line) => line.trim()).length;
 }
 
-export default function CampaignWorkspace({ campaign }) {
+export default function CampaignWorkspace({ campaign, recentMessages = [], testMode = true }) {
   const router = useRouter();
   const [tab, setTab] = useState("import");
+
+  // Test send state
+  const [testBusy, setTestBusy] = useState(false);
+  const [testError, setTestError] = useState("");
+  const [testNotice, setTestNotice] = useState("");
+
+  async function queueTestMail() {
+    if (testBusy) return;
+    setTestBusy(true);
+    setTestError("");
+    setTestNotice("");
+    const result = await apiRequest(`/api/campaigns/${campaign.id}/test-send`, {
+      method: "POST",
+      body: { count: 1 },
+    });
+    setTestBusy(false);
+    if (!result.ok) {
+      setTestError(result.error?.message ?? "Could not queue the test mail. Try again.");
+      return;
+    }
+    setTestNotice(`Queued ${result.data.queued} test mail. The worker sends it to your test inbox.`);
+    router.refresh();
+  }
 
   // Import state
   const [text, setText] = useState("");
@@ -391,9 +414,78 @@ export default function CampaignWorkspace({ campaign }) {
               <dd className="font-medium">{campaign.perDomainGapSeconds} s</dd>
             </div>
           </dl>
-          <p className="mt-3 text-xs text-slate-500">
-            Limits are checked by the worker when sending starts. Sending is not active yet.
-          </p>
+          <div className="mt-3 rounded-lg border border-orange-900 bg-orange-950/40 px-3 py-2 text-xs text-orange-200">
+            {testMode
+              ? "Test mode is on. Every mail goes to TEST_INBOX, never to the contact."
+              : "Live sending arrives in Phase 5."}
+          </div>
+          {testError ? (
+            <p
+              role="alert"
+              className="mt-3 rounded-lg border border-red-900 bg-red-950/60 px-3 py-2 text-sm text-red-300"
+            >
+              {testError}
+            </p>
+          ) : null}
+          {testNotice ? (
+            <p
+              role="status"
+              className="mt-3 rounded-lg border border-emerald-900 bg-emerald-950/60 px-3 py-2 text-sm text-emerald-200"
+            >
+              {testNotice}
+            </p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-400">
+              Queue one test mail for the next contact without a message. Gaps and limits still apply.
+            </p>
+            <button
+              type="button"
+              onClick={queueTestMail}
+              disabled={testBusy || !testMode}
+              className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {testBusy ? "Queueing..." : "Queue test mail"}
+            </button>
+          </div>
+
+          <h2 className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            Latest messages
+          </h2>
+          {recentMessages.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-400">
+              No messages yet. Queue a test mail to see the worker run.
+            </p>
+          ) : (
+            <div className="mt-1 overflow-x-auto rounded-lg border border-slate-800">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-900 text-slate-400">
+                  <tr>
+                    <th className="px-2 py-1.5 font-medium">Status</th>
+                    <th className="px-2 py-1.5 font-medium">Contact</th>
+                    <th className="hidden px-2 py-1.5 font-medium sm:table-cell">Subject</th>
+                    <th className="px-2 py-1.5 font-medium">Last error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentMessages.map((message) => (
+                    <tr key={message.id} className="border-t border-slate-800/70">
+                      <td className="whitespace-nowrap px-2 py-1.5 text-slate-200">{message.status}</td>
+                      <td className="max-w-0 truncate px-2 py-1.5 font-mono text-slate-300">
+                        {message.contactEmail}
+                      </td>
+                      <td className="hidden max-w-0 truncate px-2 py-1.5 text-slate-300 sm:table-cell">
+                        {message.subject}
+                      </td>
+                      <td className="max-w-0 truncate px-2 py-1.5 text-slate-400">
+                        {message.lastError ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       ) : null}
     </div>

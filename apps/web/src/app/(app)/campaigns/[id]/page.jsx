@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@coldfire/db";
 import CampaignWorkspace from "@/components/campaigns/CampaignWorkspace";
+import { getEnv } from "@/lib/env";
 import { requireUser } from "@/lib/session";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,6 +29,19 @@ export default async function CampaignPage({ params }) {
   });
   if (!row) notFound();
 
+  const messages = await prisma.message.findMany({
+    where: { campaignId: row.id },
+    orderBy: { createdAt: "desc" },
+    take: 6,
+    select: {
+      id: true,
+      status: true,
+      subject: true,
+      lastError: true,
+      contact: { select: { email: true } },
+    },
+  });
+
   const campaign = {
     id: row.id,
     name: row.name,
@@ -39,6 +53,20 @@ export default async function CampaignPage({ params }) {
     warmup: row.warmup,
     contactCount: row._count.contacts,
   };
+  const recentMessages = messages.map((message) => ({
+    id: message.id,
+    status: message.status,
+    subject: message.subject,
+    lastError: message.lastError,
+    contactEmail: message.contact.email,
+  }));
+  const { mailTestMode } = getEnv();
 
-  return <CampaignWorkspace campaign={campaign} />;
+  return (
+    <CampaignWorkspace
+      campaign={campaign}
+      recentMessages={recentMessages}
+      testMode={mailTestMode}
+    />
+  );
 }
