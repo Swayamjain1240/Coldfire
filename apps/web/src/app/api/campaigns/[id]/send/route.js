@@ -63,6 +63,69 @@ export const POST = route(
       });
     }
 
+    // Phase 6: approved drafts go first. Their text is already checked and approved.
+    const approved = await prisma.message.findMany({
+      where: { campaignId: campaign.id, status: "APPROVED" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: data.limit,
+      select: { id: true },
+    });
+    if (approved.length > 0) {
+      const approvedIds = approved.map((message) => message.id);
+      const previousStatus = campaign.status;
+      const claimed = await prisma.message.updateMany({
+        where: { id: { in: approvedIds }, status: "APPROVED" },
+        data: { status: "QUEUED" },
+      });
+      if (claimed.count === 0) {
+        throw new AppError(
+          ERROR_CODES.CONFLICT,
+          "Campaign mail is already queued. Wait a moment and try again.",
+        );
+      }
+
+      await prisma.campaign.update({
+        where: { id: campaign.id },
+        data: { status: "SENDING", pausedReason: null },
+      });
+
+      try {
+        await enqueueSendJobs(env.redisUrl, approvedIds);
+      } catch {
+        await prisma.message.updateMany({
+          where: { id: { in: approvedIds }, status: "QUEUED" },
+          data: { status: "APPROVED" },
+        });
+        await prisma.campaign.update({
+          where: { id: campaign.id },
+          data: { status: previousStatus },
+        });
+        throw new AppError(
+          ERROR_CODES.SERVICE_UNAVAILABLE,
+          "Queue is not available. Check Redis and try again.",
+        );
+      }
+
+      const [remainingApproved, remainingNew] = await Promise.all([
+        prisma.message.count({ where: { campaignId: campaign.id, status: "APPROVED" } }),
+        prisma.contact.count({
+          where: { campaignId: campaign.id, status: "VALID", messages: { none: {} } },
+        }),
+      ]);
+      const live = !env.mailTestMode;
+      await audit(user.id, "CAMPAIGN_SEND_QUEUED", {
+        campaignId: campaign.id,
+        count: approvedIds.length,
+        live,
+        approved: true,
+      });
+      return ok({
+        queued: approvedIds.length,
+        remaining: remainingApproved + remainingNew,
+        live,
+      });
+    }
+
     const contacts = await prisma.contact.findMany({
       where: {
         campaignId: campaign.id,

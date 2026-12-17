@@ -47,6 +47,31 @@ test("live mode needs a Resend key", () => {
   assert.equal(env.mailTransport, "resend");
 });
 
+test("AI writer defaults to offline when AI_API_KEY is empty", () => {
+  const env = getWorkerEnv(BASE);
+  assert.equal(env.aiProvider, "openai");
+  assert.equal(env.aiApiKey, "");
+  assert.equal(env.aiMode, "offline");
+});
+
+test("AI writer uses openai only with a key and a model", () => {
+  const env = getWorkerEnv({ ...BASE, AI_PROVIDER: "openai", AI_API_KEY: "sk_test", AI_MODEL: "gpt-test" });
+  assert.equal(env.aiMode, "openai");
+  assert.equal(env.aiModel, "gpt-test");
+  assert.equal(getWorkerEnv({ ...BASE, AI_PROVIDER: "offline", AI_API_KEY: "sk_test" }).aiMode, "offline");
+});
+
+test("AI key without a model and bad provider name fail without leaking values", () => {
+  assert.throws(
+    () => getWorkerEnv({ ...BASE, AI_API_KEY: "sk_secret_value" }),
+    (error) => /AI_MODEL/.test(error.message) && !/sk_secret_value/.test(error.message),
+  );
+  assert.throws(
+    () => getWorkerEnv({ ...BASE, AI_PROVIDER: "badvalue" }),
+    (error) => /AI_PROVIDER/.test(error.message) && !/badvalue/.test(error.message),
+  );
+});
+
 test("bad boolean, bad URLs and missing MAIL_FROM are named", () => {
   assert.throws(() => getWorkerEnv({ ...BASE, MAIL_TEST_MODE: "maybe" }), /MAIL_TEST_MODE/);
   assert.throws(

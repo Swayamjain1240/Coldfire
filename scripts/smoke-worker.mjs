@@ -22,7 +22,9 @@ import {
   retryDelayMs,
 } from "@coldfire/core";
 import { createCaptureMailer } from "@coldfire/mailer";
+import { AiProviderError } from "@coldfire/ai";
 import { getWorkerEnv } from "../apps/worker/src/env.js";
+import { createGenerateProcessor, aiMessageKey } from "../apps/worker/src/generate-processor.js";
 import { createSendProcessor, redisKeys } from "../apps/worker/src/processor.js";
 
 try {
@@ -465,6 +467,125 @@ async function main() {
   check("live mode keeps the idempotency key", liveSeen?.opts?.idempotencyKey, `smoke:${campaign3Id}:${liveContact.id}`);
   const liveRow = await prisma.message.findUnique({ where: { id: liveMsg.id } });
   check("live mode message is SENT with provider id", [liveRow.status, liveRow.providerMessageId], ["SENT", "stub-live-1"]);
+
+  // 11. Phase 6 AI draft jobs: offline/scripted writer, checks, repair, NEEDS_REVIEW.
+  const campaign4 = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke drafts ${stamp}`,
+      status: "DRAFT",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: true,
+    },
+    select: { id: true },
+  });
+  const campaign4Id = campaign4.id;
+  const g1 = await prisma.contact.create({
+    data: { campaignId: campaign4Id, email: "gita@gen.io", name: "Gita Rao", status: "VALID" },
+    select: { id: true },
+  });
+  const g2 = await prisma.contact.create({
+    data: { campaignId: campaign4Id, email: "gopal@gen.io", name: "Gopal Sen", status: "VALID" },
+    select: { id: true },
+  });
+  const g3 = await prisma.contact.create({
+    data: { campaignId: campaign4Id, email: "blocked@gamma.org", name: "Blocked Two", status: "VALID" },
+    select: { id: true },
+  });
+  const g4 = await prisma.contact.create({
+    data: { campaignId: campaign4Id, email: "gauri@gen.io", name: "Gauri Das", status: "VALID" },
+    select: { id: true },
+  });
+  const g5 = await prisma.contact.create({
+    data: { campaignId: campaign4Id, email: "girish@gen.io", name: "Girish Iyer", status: "VALID" },
+    select: { id: true },
+  });
+
+  const footer = "\n\nAsha Rao\n12 MG Road, Pune 411001\nReply STOP to opt out.";
+  const goodBody = (name, line) => `Hi ${name},\n\n${line}${footer}`;
+  const introLine = "I build fast web apps and care about clean UI.";
+  const otherLine = "I make web pages load fast and keep the design simple.";
+  let script = null;
+  const calls = [];
+  const scriptedWriter = {
+    name: "scripted",
+    async write(input) {
+      calls.push({ email: input.contact.email, issues: (input.issues ?? []).map((i) => i.code) });
+      return script(input);
+    },
+  };
+  const { processGenerateJob } = createGenerateProcessor({
+    prisma,
+    writer: scriptedWriter,
+    sleep: async () => {},
+    retryDelayMs: 0,
+    logger: () => {},
+  });
+  const genJob = (contactId, messageId) => ({ data: { campaignId: campaign4Id, contactId, ...(messageId ? { messageId } : {}) } });
+
+  script = () => ({ subject: "Quick intro", body: goodBody("Gita", introLine), usedFacts: [] });
+  const gen1 = await processGenerateJob(genJob(g1.id));
+  check("generate: clean mail is a DRAFT", [gen1.action, gen1.provider], ["drafted", "scripted"]);
+  const g1Msg = await prisma.message.findFirst({ where: { campaignId: campaign4Id, contactId: g1.id } });
+  check("generate: message row is DRAFT with AI key", [g1Msg.status, g1Msg.idempotencyKey, g1Msg.lastError], ["DRAFT", aiMessageKey(campaign4Id, g1.id), null]);
+  check("generate: GENERATED event written", await prisma.event.count({ where: { messageId: g1Msg.id, type: "GENERATED" } }), 1);
+
+  const dup = await processGenerateJob(genJob(g1.id));
+  check("generate: duplicate job is skipped", [dup.action, dup.reason], ["skipped", "ALREADY_GENERATED"]);
+  check("generate: duplicate writes no new message", await prisma.message.count({ where: { campaignId: campaign4Id, contactId: g1.id } }), 1);
+
+  const supp = await processGenerateJob(genJob(g3.id));
+  check("generate: suppressed contact is skipped", [supp.action, supp.reason], ["skipped", "SUPPRESSED"]);
+  check("generate: no message for suppressed contact", await prisma.message.count({ where: { campaignId: campaign4Id, contactId: g3.id } }), 0);
+
+  // Same body, different name: similarity check fails, repair and second check still fail.
+  calls.length = 0;
+  script = () => ({ subject: "Quick intro", body: goodBody("Gopal", introLine), usedFacts: [] });
+  const gen2 = await processGenerateJob(genJob(g2.id));
+  const g2Msg = await prisma.message.findFirst({ where: { campaignId: campaign4Id, contactId: g2.id } });
+  check("generate: similar mail goes to NEEDS_REVIEW", [gen2.action, g2Msg.status], ["needs_review", "NEEDS_REVIEW"]);
+  check("generate: similarity code saved", g2Msg.lastError, "SIMILAR");
+  check("generate: repair was tried once with issues", [calls.length, calls[0].issues, calls[1].issues], [2, [], ["SIMILAR"]]);
+  check("generate: CHECK_FAILED event written", await prisma.event.count({ where: { messageId: g2Msg.id, type: "CHECK_FAILED" } }), 1);
+
+  // Missing footer: first try fails, repair gets the issues and returns a clean mail.
+  calls.length = 0;
+  script = (input) =>
+    input.issues?.length
+      ? { subject: "Quick intro", body: goodBody("Gauri", otherLine), usedFacts: [] }
+      : { subject: "Quick intro", body: `Hi Gauri,\n\n${otherLine}`, usedFacts: [] };
+  const gen4 = await processGenerateJob(genJob(g4.id));
+  const g4Msg = await prisma.message.findFirst({ where: { campaignId: campaign4Id, contactId: g4.id } });
+  check("generate: repair fixes the mail", [gen4.action, gen4.repair, g4Msg.status], ["drafted", true, "DRAFT"]);
+  check("generate: repair call got FOOTER issue", [calls.length, calls[1].issues.includes("FOOTER")], [2, true]);
+  const gen4Event = await prisma.event.findFirst({ where: { messageId: g4Msg.id, type: "GENERATED" } });
+  check("generate: GENERATED event records repair", gen4Event.meta.repair, true);
+
+  // Writer error: one retry, then a template draft marked NEEDS_REVIEW.
+  calls.length = 0;
+  script = () => {
+    throw new AiProviderError("provider down", { status: 500, retryable: true });
+  };
+  const gen5 = await processGenerateJob(genJob(g5.id));
+  const g5Msg = await prisma.message.findFirst({ where: { campaignId: campaign4Id, contactId: g5.id } });
+  check("generate: writer error saves NEEDS_REVIEW", [gen5.action, gen5.reason, g5Msg.status, g5Msg.lastError], ["needs_review", "AI_ERROR_500", "NEEDS_REVIEW", "AI_ERROR_500"]);
+  check("generate: writer retried once", calls.length, 2);
+  check("generate: fallback draft has greeting and address", [g5Msg.body.startsWith("Hi Girish,"), g5Msg.body.includes("12 MG Road, Pune 411001")], [true, true]);
+
+  // Regenerate updates only the same draft row and passes once the body is new.
+  calls.length = 0;
+  script = () => ({ subject: "Quick intro", body: goodBody("Gauri", `${otherLine} More detail on the project.`), usedFacts: [] });
+  const regen = await processGenerateJob(genJob(g4.id, g4Msg.id));
+  const g4After = await prisma.message.findUnique({ where: { id: g4Msg.id } });
+  check("generate: regenerate updates the draft row", [regen.action, g4After.status, g4After.body.includes("More detail"), await prisma.message.count({ where: { campaignId: campaign4Id, contactId: g4.id } })], ["drafted", "DRAFT", true, 1]);
+
+  await prisma.campaign.update({ where: { id: campaign4Id }, data: { status: "PAUSED", pausedReason: "TEST" } });
+  const pausedGen = await processGenerateJob(genJob(g1.id));
+  check("generate: paused campaign is skipped", [pausedGen.action, pausedGen.reason], ["skipped", "CAMPAIGN_PAUSED"]);
+  await prisma.campaign.update({ where: { id: campaign4Id }, data: { status: "DRAFT", pausedReason: null } });
 
   console.log("----");
   console.log(`PASS=${pass} FAIL=${failn} (user: worker-smoke-${stamp}@example.com)`);

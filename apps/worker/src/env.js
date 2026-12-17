@@ -52,6 +52,18 @@ export function getWorkerEnv(source = process.env) {
     problems.push("RESEND_API_KEY (required when MAIL_TEST_MODE=false)");
   }
 
+  // AI writer: no API key means the local offline writer. No network call.
+  const aiProvider = (source.AI_PROVIDER ?? "openai").trim().toLowerCase() || "openai";
+  if (!["openai", "offline"].includes(aiProvider)) {
+    problems.push("AI_PROVIDER (must be openai or offline)");
+  }
+  const aiApiKey = (source.AI_API_KEY ?? "").trim();
+  const aiModel = (source.AI_MODEL ?? "").trim();
+  if (aiProvider === "openai" && aiApiKey && !aiModel) {
+    problems.push("AI_MODEL (required when AI_API_KEY is set)");
+  }
+  const aiMode = aiProvider === "openai" && aiApiKey ? "openai" : "offline";
+
   if (problems.length > 0) {
     throw new Error(`Invalid worker environment. Fix these in .env: ${problems.join(", ")}`);
   }
@@ -71,5 +83,9 @@ export function getWorkerEnv(source = process.env) {
     resendApiKey,
     mailTransport,
     outboxDir,
+    aiProvider,
+    aiApiKey,
+    aiModel,
+    aiMode,
   });
 }
