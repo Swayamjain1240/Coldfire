@@ -56,11 +56,23 @@ enum EventType {
   DELIVERED
   OPENED
   REPLIED
+  REPLY_LABELED
+  FOLLOWUP_QUEUED
+  FOLLOWUP_CANCELLED
+  FOLLOWUP_DISABLED
   BOUNCED
   COMPLAINED
   FAILED
   STOPPED
   PAUSED
+}
+
+enum ReplyLabel {
+  INTERESTED
+  NOT_NOW
+  NO
+  AUTO_REPLY
+  UNCLEAR
 }
 
 enum SuppressionReason {
@@ -85,6 +97,7 @@ model User {
   messages        Message[]
   suppressionList SuppressionEntry[]
   mailboxes       Mailbox[]
+  replies         Reply[]
   auditLogs       AuditLog[]
 }
 
@@ -172,6 +185,13 @@ model Message {
   idempotencyKey    String        @unique
   attempts          Int           @default(0)
   lastError         String?
+  replyLabel        ReplyLabel?
+  replyAt           DateTime?
+  repliedAt         DateTime?
+  followUpDueAt     DateTime?
+  followUpSentAt    DateTime?
+  followUpDisabled  Boolean       @default(false)
+  isFollowUp        Boolean       @default(false)
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
@@ -179,11 +199,14 @@ model Message {
   contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   events   Event[]
+  replies  Reply[]
 
   @@index([campaignId, status])
   @@index([userId, status])
   @@index([status, scheduledAt])
   @@index([providerMessageId])
+  @@index([followUpDueAt])
+  @@index([userId, isFollowUp])
 }
 
 model Event {
@@ -225,6 +248,26 @@ model Mailbox {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, email])
+}
+
+model Reply {
+  id          String     @id @default(uuid())
+  messageId   String
+  userId      String
+  fromEmail   String
+  subject     String?
+  text        String
+  label       ReplyLabel @default(UNCLEAR)
+  isOptOut    Boolean    @default(false)
+  receivedAt  DateTime
+  externalKey String     @unique
+  createdAt   DateTime   @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, receivedAt])
+  @@index([messageId])
 }
 
 model AuditLog {

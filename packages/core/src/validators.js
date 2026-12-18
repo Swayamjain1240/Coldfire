@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LIMITS } from "./constants.js";
+import { LIMITS, REPLY_LABELS } from "./constants.js";
 
 // Strip accidental spaces. Emails are compared lowercased everywhere.
 export function normalizeEmail(value) {
@@ -167,6 +167,40 @@ export const messageEditSchema = z
       .min(1, "Body is required.")
       .max(5000, "Body must be at most 5000 characters.")
       .refine((value) => !value.includes("\r"), "Body has a broken line break."),
+  })
+  .strict();
+
+// Phase 7: reply label update and follow-up stop.
+export const replyLabelSchema = z.enum([
+  REPLY_LABELS.INTERESTED,
+  REPLY_LABELS.NOT_NOW,
+  REPLY_LABELS.NO,
+  REPLY_LABELS.AUTO_REPLY,
+  REPLY_LABELS.UNCLEAR,
+]);
+
+export const replyUpdateSchema = z
+  .object({
+    label: replyLabelSchema,
+  })
+  .strict();
+
+export const replyListSchema = z
+  .object({
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(LIMITS.PAGE_SIZE_MAX)
+      .default(LIMITS.PAGE_SIZE_DEFAULT),
+    cursor: z.string().uuid().optional(),
+    label: replyLabelSchema.optional(),
+  })
+  .strict();
+
+export const followUpStopSchema = z
+  .object({
+    stop: z.literal(true),
   })
   .strict();
 

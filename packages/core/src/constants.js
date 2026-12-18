@@ -23,6 +23,9 @@ export const SEND_QUEUE_NAME = "q-send";
 export const SEND_MAX_ATTEMPTS = 4;
 // BullMQ 6 does not allow ':' in queue names. Redis keys use bull:q-generate:*.
 export const GENERATE_QUEUE_NAME = "q-generate";
+// BullMQ 6 does not allow ':' in queue names. Redis keys use bull:q-followup:*.
+export const FOLLOWUP_QUEUE_NAME = "q-followup";
+export const FOLLOWUP_DELAY_DAYS = 4;
 
 export const LIMITS = Object.freeze({
   PASSWORD_MIN: 8,
@@ -45,4 +48,5 @@ export const REPLY_LABELS = Object.freeze({
   NOT_NOW: "NOT_NOW",
   NO: "NO",
   AUTO_REPLY: "AUTO_REPLY",
+  UNCLEAR: "UNCLEAR",
 });
