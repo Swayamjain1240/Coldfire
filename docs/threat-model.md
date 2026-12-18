@@ -17,11 +17,11 @@ Short notes kept in sync with the phase audits (rule 27). Assets: user accounts 
 | Secrets | API keys, DB URL | Repo reader | Key committed or logged | `.env` gitignored, `.env.example` names only, secret scan in pre-push and CI, errors carry names only, no keys in client code |
 | Abuse / DoS | API, queue, DB | Signed-in user or internet | Flood requests, huge bodies | Redis per-user/per-IP limits (fail closed in prod), JSON size caps, pagination caps, request timeout on DNS and AI |
 | Supply chain | Dependencies | Compromised package | Vulnerable dependency | Pinned lockfile, `npm ci`, `npm audit --audit-level=high` in CI, overrides for Prisma tooling (ADR 0002) |
-| Data privacy | Contacts, replies, resumes | Account deletion, leak | Old data stays | Cascade deletes on user/campaign, private local storage, minimal fields; account delete route is still a follow-up item |
+| Data privacy | Contacts, replies, resumes | Account deletion, leak | Old data stays | Cascade deletes on user/campaign, private local storage, minimal fields; account delete needs password + typed DELETE, removes resume files, adds all user addresses to the global do-not-contact list (audit row kept with no user id) |
+| Account delete | Account, data, send target | Signed-in user or CSRF attacker | Accidental or forced delete | Auth + CSRF + 5/min limit, exact `DELETE` confirm text, password check, refused attempts audited, only the session user can be deleted; do-not-contact rows never expose emails in audit meta |
 
 ## Open items
 
 - No admin panel yet (RBAC `ADMIN` role exists in schema, no `/api/admin/*` routes).
-- No account-delete endpoint yet; cascade deletes are ready for it.
 - Local resume storage is a private folder; S3/R2 driver waits for the user's keys.
 - Real domain DNS pass and live Resend/IMAP/OpenAI calls were not run (keys empty).

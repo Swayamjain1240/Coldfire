@@ -119,6 +119,13 @@ Rules for keys:
 - Run `npm run smoke:phase8` (48 checks, dev server + worker, test mode) and `npm run smoke:worker` (103 checks, worker stopped).
 - Not done: real DNS pass, real Resend/OpenAI/IMAP calls (keys empty), browser visual check of `/domain`.
 
+## Update after account delete
+
+- Account delete with a confirm step is live on `/account` and `DELETE /api/account`. Details: [ACCOUNT_DELETE.md](ACCOUNT_DELETE.md).
+- The delete needs the current password and the typed word `DELETE`. It removes all user data and resume files, adds all user addresses to a global do-not-contact list, and keeps one `ACCOUNT_DELETED` audit row with no user id.
+- The import cleaner and the send worker both enforce the do-not-contact list (worker stops the message with reason `DO_NOT_CONTACT`). Test mode and safety rules are unchanged.
+- Run `npm run db:migrate` for migration `20261218180000_account_delete`, then `npm run smoke:account` (dev server only, 51 checks) and `npm run smoke:worker` (107 checks).
+
 ## Phase 1 verification
 
 | Check | Result |

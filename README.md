@@ -2,7 +2,7 @@
 
 Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses and upload your resume. The agent writes one personal mail per contact and sends them slowly and safely. A dashboard shows sent, delivered, opened, replied and bounced mail.
 
-**Status:** Phase 8 done (hardening, DNS gate screen, warm-up ramp and a full end-to-end test in test mode). All 8 phases are complete. Test mode stays on by default: every mail goes to your `TEST_INBOX` until you set `MAIL_TEST_MODE=false` and add `RESEND_API_KEY`. With `MAIL_TEST_MODE=false`, live sending needs a passing DNS gate on `/domain`. With `AI_API_KEY` empty, the worker uses the local offline writer and no external AI API is called. With `IMAP_*` empty, reply polling is off and no mailbox is read.
+**Status:** Phase 8 done (hardening, DNS gate screen, warm-up ramp and a full end-to-end test in test mode). Account delete with confirm step and do-not-contact list added after Phase 8. Test mode stays on by default: every mail goes to your `TEST_INBOX` until you set `MAIL_TEST_MODE=false` and add `RESEND_API_KEY`. With `MAIL_TEST_MODE=false`, live sending needs a passing DNS gate on `/domain`. With `AI_API_KEY` empty, the worker uses the local offline writer and no external AI API is called. With `IMAP_*` empty, reply polling is off and no mailbox is read.
 
 ## Design docs
 
@@ -19,6 +19,7 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 - [Phase 6 AI writing, checks and preview/approve](docs/PHASE_6_AI.md)
 - [Phase 7 reply detection, labels and follow-up](docs/PHASE_7_REPLIES.md)
 - [Phase 8 hardening, DNS gate, warm-up and real test](docs/PHASE_8_HARDENING.md)
+- [Account delete and do-not-contact list](docs/ACCOUNT_DELETE.md)
 - [Threat model](docs/threat-model.md)
 - [ADR 0003: Warm-up ramp and DNS gate](docs/adr/0003-warmup-ramp-and-dns-gate.md)
 - [Build progress](docs/BUILD_PROGRESS.md)
@@ -50,6 +51,7 @@ npm run smoke:phase5     # send API + signed webhook + dashboard (server and wor
 npm run smoke:phase6     # drafts, checks, edit, approve, approved send (server + worker, empty AI_API_KEY)
 npm run smoke:phase7     # reply list, labels, suppression, follow-up stop, /replies page (server)
 npm run smoke:phase8     # full end-to-end test in test mode: DNS gate, drafts, send, webhook, reply, dashboard
+npm run smoke:account    # account delete confirm step, full data removal, do-not-contact list, /account page
 npm run secrets          # scan tree + git history for secrets
 ```
 
@@ -66,7 +68,7 @@ python scripts/make_pdf.py
 
 ```
 apps/web          Next.js 16 (JavaScript) + Tailwind CSS 4
-  src/app         screens: /, /signin, /signup, /dashboard, /profile, /campaigns, /replies, /domain + API routes + /api/webhooks/mail
+  src/app         screens: /, /signin, /signup, /dashboard, /profile, /campaigns, /replies, /domain, /account + API routes + /api/webhooks/mail
   src/proxy.js    route guard, nonce CSP, CSRF cookie, CORS allow list
   src/lib         env, session, csrf, rate limit, password, audit, api helper, storage
 apps/worker       Node.js BullMQ worker (queues q-send, q-generate and q-followup, IMAP reply poller, safety limits, test mode)
@@ -74,7 +76,7 @@ packages/db       Prisma schema + client + migrations
 packages/core     shared pure rules: states, limits, validators, cleaner, checks, reply rules, warm-up ramp, DNS gate, http helpers
 packages/mailer   mailer adapter: test-mode wrapper, capture outbox, Resend live send
 packages/ai       AI writer (offline + OpenAI), prompts; checks live in packages/core/src/checks.js
-scripts/          design doc builders, secret scan, smoke tests (auth, phase 3, worker, phase 4, phase 5, phase 6, phase 7, phase 8)
+scripts/          design doc builders, secret scan, smoke tests (auth, phase 3, worker, phase 4, phase 5, phase 6, phase 7, phase 8, account)
 docs/             design PDF, standards, ADRs, phase docs, progress
 ```
 
@@ -104,4 +106,5 @@ docs/             design PDF, standards, ADRs, phase docs, progress
 - Default limits: 25 mails per day, random 120-300s gap, 1 mail per domain per 60s.
 - Warm-up mode starts at 10 mails per day, then adds 10 per day up to the campaign limit. Bounce over 2% holds the cap at 10.
 - Live sending needs SPF, DKIM and DMARC on the sender domain (DNS gate screen at `/domain`).
+- Account delete on `/account` needs the password and typed `DELETE`. It removes all data and adds the addresses to a global do-not-contact list that the import cleaner and send worker enforce.
 - Auto-pause if bounce is over 2% or complaint is over 0.1%.

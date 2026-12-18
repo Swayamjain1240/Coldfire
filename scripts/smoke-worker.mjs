@@ -79,7 +79,8 @@ let campaign7Id = null;
 let campaign8Id = null;
 let campaign9Id = null;
 let campaign10Id = null;
-const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io", "live.io", "reply.io", "follow.io", "warm.io", "warm2.io", "warm3.io", "warm4.io"];
+const doNotContactEmails = [];
+const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io", "live.io", "reply.io", "follow.io", "warm.io", "warm2.io", "warm3.io", "warm4.io", "dnc.io"];
 
 async function cleanupRedis() {
   const patterns = [];
@@ -172,6 +173,13 @@ async function main() {
       select: { id: true, email: true, name: true },
     });
   }
+
+  const dncEmail = `dnc-${stamp}@dnc.io`;
+  const dncContact = await prisma.contact.create({
+    data: { campaignId, email: dncEmail, name: "Do Not", status: "VALID" },
+    select: { id: true, email: true, name: true },
+  });
+  doNotContactEmails.push(dncEmail);
 
   const profile = await prisma.senderProfile.findUnique({ where: { userId } });
 
@@ -286,6 +294,17 @@ async function main() {
   const blockedRow = await prisma.message.findUnique({ where: { id: blockedMsg.id } });
   check("suppressed message is STOPPED", blockedRow.status, "STOPPED");
   check("no new mail sent for suppressed contact", (await readOutbox()).length, 3);
+
+  // 5b. Global do-not-contact address (account delete) is stopped before any send.
+  await prisma.doNotContact.create({ data: { email: dncEmail, reason: "ACCOUNT_DELETED" } });
+  const dncMsg = await makeMessage(dncContact, "dnc");
+  const dnc = await processSendJob({ data: { messageId: dncMsg.id } });
+  check("do-not-contact contact is stopped", [dnc.action, dnc.reason], ["stopped", "DO_NOT_CONTACT"]);
+  const dncRow = await prisma.message.findUnique({ where: { id: dncMsg.id } });
+  check("do-not-contact message is STOPPED", [dncRow.status, dncRow.lastError], ["STOPPED", "Do-not-contact address."]);
+  const dncEvent = await prisma.event.findFirst({ where: { messageId: dncMsg.id, type: "STOPPED" } });
+  check("do-not-contact STOPPED event has its reason", dncEvent?.meta?.reason, "DO_NOT_CONTACT");
+  check("no new mail sent for do-not-contact address", (await readOutbox()).length, 3);
 
   // 6. Paused campaign blocks the queue job.
   const pausedMsg = await prisma.message.findFirst({
@@ -1025,6 +1044,11 @@ try {
     await cleanupRedis();
   } catch {
     // ignore cleanup error
+  }
+  if (doNotContactEmails.length > 0) {
+    await prisma.doNotContact
+      .deleteMany({ where: { email: { in: doNotContactEmails } } })
+      .catch(() => {});
   }
   if (userId) {
     await prisma.user.delete({ where: { id: userId } }).catch(() => {});

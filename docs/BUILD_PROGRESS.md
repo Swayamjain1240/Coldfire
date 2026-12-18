@@ -241,7 +241,30 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - No real DNS pass: local `MAIL_FROM` is `hello@example.com`; pass path checked with a fake resolver in unit tests. The check API was tested with `example.invalid` (expected fail).
 - No real Resend send, OpenAI call or IMAP read: keys are empty. No real HR address was used. The live DNS block was tested by unit tests (`checkSenderDomainGate`), not against a live-mode server.
 - No browser visual check of `/domain` or the warm-up text on the Limits tab. One-viewport fit is by CSS only.
-- Account delete route and admin panel are still open items (see threat model).
+- Admin panel is still an open item (see threat model). Account delete was added after this phase (see below).
+
+## Account delete wrap-up (2026-12-18)
+
+**Done**
+- Migration `20261218180000_account_delete`: global `DoNotContact` table (`email` unique, `reason`, `createdAt`), additive only.
+- `DELETE /api/account` (auth, CSRF, 5/min per user, strict body `{ confirm: "DELETE", password }`): password checked with Argon2id, refused attempts audited, one transaction adds all user addresses to the do-not-contact list (`skipDuplicates`), writes `ACCOUNT_DELETED` audit row with no user id and no emails, deletes the user (cascade all data). Resume folder removed. Session cookie cleared.
+- Addresses added: contact emails of the user's campaigns, suppression entries, reply sender addresses and the account email (lowercased, deduped).
+- Safety: import cleaner marks global do-not-contact addresses `SUPPRESSED`; send worker stops a matching message as `STOPPED` / `DO_NOT_CONTACT` before claim or provider call (test mode and live).
+- Web: `/account` page with data counts and danger zone (current password + typed `DELETE` required), Account nav link, `/account` protected in proxy.
+- Tests: core validator test, `apps/web/src/lib/account.test.js` (2), worker DNC stop checks in `smoke:worker` (107 total), `scripts/smoke-account.sh` (51 checks, `npm run smoke:account`).
+- Docs: `docs/ACCOUNT_DELETE.md`, README, setup guide, threat model, standards audit row, this file.
+
+**Checks**
+- `npm run lint`: pass. `npm run build`: pass.
+- `npm test`: 127 pass, 0 fail.
+- `npm run smoke:worker`: 107 pass, 0 fail.
+- `npm run smoke:account`: 51 pass, 0 fail (dev server).
+- Regressions: `smoke:auth` 37, `smoke:phase3` 59, `smoke:phase4` 34, `smoke:phase5` 49, `smoke:phase6` 84, `smoke:phase7` 49, `smoke:phase8` 48: all pass.
+- `bash scripts/check-secrets.sh`: clean. `npm audit`: 0 vulnerabilities.
+
+**Not checked / not done**
+- No visual browser check of `/account` or the wrapping mobile nav. One-viewport fit is by CSS only.
+- No real mail or external API call (test mode, keys empty).
 
 ## Commit log (main)
 
@@ -255,3 +278,4 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - Phase 6: `5d4f233` AI writer package + mail checks + draft states, `a4e7d28` draft generation worker + review APIs + approved send path, final commit: Preview tab, smoke-phase6 + Phase 6 docs.
 - Phase 7: `cd15dec` reply labels/model + follow-up core rules, `b0adaf9` IMAP reply poller + follow-up worker + smoke-worker checks, final commit: Replies screen, reply/follow-up APIs, smoke-phase7 + Phase 7 docs.
 - Phase 8: `4e1c9a3` warm-up ramp + DNS gate rules + migration, `c9e220a` domain gate screen/API + live send gate + worker warm-up + CI, final commit: smoke-phase8 + worker warm-up checks + Phase 8 docs.
+- Account delete: feature commit: schema/migration + delete service + endpoint + `/account` screen + DNC enforcement; final commit: smoke-account + worker DNC checks + docs.
