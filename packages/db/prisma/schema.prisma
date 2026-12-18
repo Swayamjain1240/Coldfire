@@ -290,6 +290,17 @@ model DomainCheck {
   @@index([userId, checkedAt])
 }
 
+// Global do-not-contact list. Survives account deletion so no other account can mail
+// an address that asked for removal or belonged to a deleted account.
+model DoNotContact {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  reason    String   @default("ACCOUNT_DELETED")
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model AuditLog {
   id        String   @id @default(uuid())
   userId    String?

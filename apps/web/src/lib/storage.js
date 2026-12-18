@@ -7,6 +7,7 @@ import path from "node:path";
 // Keys are random and never built from the file name, so a key cannot escape the folder.
 
 const KEY_RE = /^[a-f0-9-]{36}\/[a-f0-9]{32}\.pdf$/;
+const USER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function baseDir() {
   const fromEnv = (process.env.RESUME_STORAGE_DIR ?? "").trim();
@@ -33,6 +34,12 @@ export async function saveResume(userId, buffer) {
 export async function deleteResume(key) {
   if (!isValidResumeKey(key)) return;
   await fs.rm(path.join(baseDir(), key), { force: true }).catch(() => {});
+}
+
+// Remove every resume file for one user (account delete). Best effort.
+export async function deleteUserResumes(userId) {
+  if (typeof userId !== "string" || !USER_ID_RE.test(userId)) return;
+  await fs.rm(path.join(baseDir(), userId), { recursive: true, force: true }).catch(() => {});
 }
 
 export async function readResume(key) {

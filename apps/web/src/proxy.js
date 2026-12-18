@@ -5,7 +5,7 @@ import { CSRF_COOKIE, SESSION_COOKIE } from "@coldfire/core";
 // Next.js 16 Proxy (the old "middleware").
 // Optimistic checks only: real session validation happens in layouts and API routes.
 
-const PROTECTED_PREFIXES = ["/dashboard", "/profile", "/campaigns", "/replies", "/domain"];
+const PROTECTED_PREFIXES = ["/dashboard", "/profile", "/campaigns", "/replies", "/domain", "/account"];
 const CSRF_TTL_SECONDS = 60 * 60 * 24 * 7;
 const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 const ALLOWED_HEADERS = "Content-Type, X-CSRF-Token";

@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/campaigns", label: "Campaigns" },
   { href: "/replies", label: "Replies" },
   { href: "/domain", label: "Domain" },
+  { href: "/account", label: "Account" },
 ];
 
 export default function NavLinks({ variant = "sidebar" }) {
@@ -17,7 +18,7 @@ export default function NavLinks({ variant = "sidebar" }) {
 
   if (variant === "mobile") {
     return (
-      <nav aria-label="Main" className="flex items-center gap-1">
+      <nav aria-label="Main" className="flex flex-wrap items-center gap-1">
         {LINKS.map((link) => (
           <Link
             key={link.href}

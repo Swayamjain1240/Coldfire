@@ -6,6 +6,7 @@ import {
   emailSchema,
   passwordSchema,
   paginationSchema,
+  deleteAccountSchema,
   parseInput,
 } from "../src/validators.js";
 
@@ -59,4 +60,21 @@ test("parseInput returns a field map for errors", () => {
 test("pagination caps page size", () => {
   assert.equal(paginationSchema.safeParse({ limit: 500 }).success, false);
   assert.equal(paginationSchema.parse({}).limit, 20);
+});
+
+test("account delete needs exact DELETE confirm, a password and no extra fields", () => {
+  const good = parseInput(deleteAccountSchema, { confirm: "DELETE", password: "goodpass1" });
+  assert.equal(good.fields, null);
+  assert.equal(good.data.confirm, "DELETE");
+
+  for (const body of [
+    { confirm: "delete", password: "goodpass1" },
+    { confirm: "DELETE", password: "" },
+    { confirm: "DELETE" },
+    { confirm: "DELETE", password: "goodpass1", userId: "other" },
+  ]) {
+    const result = parseInput(deleteAccountSchema, body);
+    assert.equal(result.data, null, `should reject: ${JSON.stringify(body)}`);
+    assert.ok(result.fields);
+  }
 });

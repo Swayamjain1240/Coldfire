@@ -204,6 +204,20 @@ export const followUpStopSchema = z
   })
   .strict();
 
+// Account delete confirm step: type DELETE and enter the current password.
+export const deleteAccountSchema = z
+  .object({
+    confirm: z
+      .string()
+      .trim()
+      .refine((value) => value === "DELETE", "Type DELETE to confirm."),
+    password: z
+      .string()
+      .min(1, "Password is required.")
+      .max(LIMITS.PASSWORD_MAX, "Password is too long."),
+  })
+  .strict();
+
 // Small helper for API routes: parse with a schema, return data or a field map.
 export function parseInput(schema, input) {
   const result = schema.safeParse(input);

@@ -123,6 +123,20 @@ export function createSendProcessor({
       return { action: "stopped", reason: "SUPPRESSED" };
     }
 
+    // Global do-not-contact list (account delete and removals). Never mail these addresses.
+    const doNotContact = await prisma.doNotContact.findUnique({
+      where: { email: String(message.contact.email ?? "").trim().toLowerCase() },
+      select: { id: true },
+    });
+    if (doNotContact) {
+      await prisma.message.update({
+        where: { id: message.id },
+        data: { status: "STOPPED", lastError: "Do-not-contact address." },
+      });
+      await addEvent(message.id, "STOPPED", { reason: "DO_NOT_CONTACT" });
+      return { action: "stopped", reason: "DO_NOT_CONTACT" };
+    }
+
     // Warm-up ramp: day 1 is 10/day, then +10/day up to the campaign daily limit.
     // The cap holds at 10 when bounce rate is over 2% (the campaign also auto-pauses).
     let warmupDay = 1;

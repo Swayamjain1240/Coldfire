@@ -36,13 +36,14 @@ export const POST = route(
       throw new AppError(ERROR_CODES.VALIDATION_FAILED, "Check the form and try again.", { fields });
     }
 
-    const [suppressions, existing] = await Promise.all([
+    const [suppressions, existing, doNotContact] = await Promise.all([
       prisma.suppressionEntry.findMany({ where: { userId: user.id }, select: { email: true } }),
       prisma.contact.findMany({ where: { campaignId: campaign.id }, select: { email: true } }),
+      prisma.doNotContact.findMany({ select: { email: true } }),
     ]);
 
     const result = cleanImport(data.text, {
-      suppressed: suppressions,
+      suppressed: [...suppressions, ...doNotContact],
       existing,
       maxRows: LIMITS.MAX_IMPORT_ROWS,
     });
