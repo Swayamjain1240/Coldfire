@@ -66,7 +66,7 @@ npm run smoke:worker     # worker stopped (107 checks, includes do-not-contact s
 
 ## Notes and limits
 
-- No visual browser check of `/account` or the mobile nav. One-viewport fit is by CSS only.
+- Checked `/account` in the local browser at 1440x1000, 390x844 and 360x740: no horizontal overflow, the delete card fits its content, and the mobile nav wraps cleanly to two rows with the Account link active. On short screens the main area scrolls.
 - Test mode stays on and no real mail is sent by any test. Deleted test users leave audit rows with `userId = null` (by design) and any test do-not-contact rows are cleaned up by the smoke script.
 - Active BullMQ jobs for deleted messages finish as skipped (`MESSAGE_NOT_FOUND`). Any remaining Redis limit keys expire on their own.
 - The account email itself is added to the do-not-contact list, along with all contact, suppression and reply addresses.

@@ -35,9 +35,9 @@ export default function AccountDangerZone({ email }) {
   return (
     <section
       aria-label="Danger zone"
-      className="flex min-h-0 flex-1 flex-col rounded-xl border border-rose-900/70 bg-slate-900/60 p-4"
+      className="rounded-xl border border-rose-900/70 bg-slate-900/60 p-4"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+      <div>
         <h2 className="text-sm font-semibold text-rose-200">Delete account</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-400">
           This cannot be undone. Deletion removes your profile, resume file, campaigns, contacts,

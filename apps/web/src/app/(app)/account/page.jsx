@@ -16,14 +16,14 @@ export default async function AccountPage() {
   ]);
 
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
       <header className="shrink-0">
         <Link href="/dashboard" className="text-xs font-medium text-orange-400 hover:text-orange-300">
           &larr; Dashboard
         </Link>
         <h1 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">Account</h1>
         <p className="mt-0.5 text-xs text-slate-400">
-          Signed in as <span className="font-mono text-slate-200">{user.email}</span>
+          Signed in as <span className="break-all font-mono text-slate-200">{user.email}</span>
         </p>
       </header>
 

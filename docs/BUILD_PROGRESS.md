@@ -263,7 +263,7 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - `bash scripts/check-secrets.sh`: clean. `npm audit`: 0 vulnerabilities.
 
 **Not checked / not done**
-- No visual browser check of `/account` or the wrapping mobile nav. One-viewport fit is by CSS only.
+- Visual check done in local Chromium: `/account` and the mobile nav at 1440x1000, 390x844 and 360x740. The delete card stretched to full height before; it now fits its content.
 - No real mail or external API call (test mode, keys empty).
 
 ## Commit log (main)
