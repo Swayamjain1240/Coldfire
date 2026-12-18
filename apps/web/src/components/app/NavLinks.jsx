@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/profile", label: "Profile" },
   { href: "/campaigns", label: "Campaigns" },
   { href: "/replies", label: "Replies" },
+  { href: "/domain", label: "Domain" },
 ];
 
 export default function NavLinks({ variant = "sidebar" }) {

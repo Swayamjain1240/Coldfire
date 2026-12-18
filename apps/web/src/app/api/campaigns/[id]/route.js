@@ -1,5 +1,5 @@
 import { prisma } from "@coldfire/db";
-import { ERROR_CODES, AppError, ok } from "@coldfire/core";
+import { ERROR_CODES, AppError, effectiveDailyLimit, ok, warmupDayNumber } from "@coldfire/core";
 import { route } from "@/lib/api";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,6 +23,7 @@ export const GET = route(
         gapMaxSeconds: true,
         perDomainGapSeconds: true,
         warmup: true,
+        warmupStartedAt: true,
         pausedReason: true,
         createdAt: true,
         _count: { select: { contacts: true } },
@@ -31,6 +32,9 @@ export const GET = route(
     if (!row) {
       throw new AppError(ERROR_CODES.NOT_FOUND, "Campaign not found.");
     }
+
+    const warmupDay = row.warmup ? warmupDayNumber(row.warmupStartedAt) : null;
+    const warmupCap = row.warmup ? effectiveDailyLimit(row, { warmupDay }) : null;
 
     return ok({
       campaign: {
@@ -42,6 +46,9 @@ export const GET = route(
         gapMaxSeconds: row.gapMaxSeconds,
         perDomainGapSeconds: row.perDomainGapSeconds,
         warmup: row.warmup,
+        warmupStartedAt: row.warmupStartedAt,
+        warmupDay,
+        warmupCap,
         pausedReason: row.pausedReason,
         createdAt: row.createdAt,
         contactCount: row._count.contacts,

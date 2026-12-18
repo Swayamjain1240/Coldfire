@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@coldfire/db";
+import { effectiveDailyLimit, warmupDayNumber } from "@coldfire/core";
 import CampaignWorkspace from "@/components/campaigns/CampaignWorkspace";
 import { getEnv } from "@/lib/env";
 import { requireUser } from "@/lib/session";
@@ -24,6 +25,7 @@ export default async function CampaignPage({ params }) {
       gapMaxSeconds: true,
       perDomainGapSeconds: true,
       warmup: true,
+      warmupStartedAt: true,
       _count: { select: { contacts: true } },
     },
   });
@@ -69,6 +71,8 @@ export default async function CampaignPage({ params }) {
     },
   });
 
+  const warmupDay = row.warmup ? warmupDayNumber(row.warmupStartedAt) : null;
+  const warmupCap = row.warmup ? effectiveDailyLimit(row, { warmupDay }) : null;
   const campaign = {
     id: row.id,
     name: row.name,
@@ -78,6 +82,9 @@ export default async function CampaignPage({ params }) {
     gapMaxSeconds: row.gapMaxSeconds,
     perDomainGapSeconds: row.perDomainGapSeconds,
     warmup: row.warmup,
+    warmupStarted: Boolean(row.warmupStartedAt),
+    warmupDay,
+    warmupCap,
     contactCount: row._count.contacts,
   };
   const recentMessages = messages.map((message) => ({

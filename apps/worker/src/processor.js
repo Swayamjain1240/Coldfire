@@ -8,6 +8,7 @@ import {
   recipientDomain,
   utcDatePart,
   utcHourPart,
+  warmupDayNumber,
 } from "@coldfire/core";
 import { isRetryableMailError, prepareMail } from "@coldfire/mailer";
 
@@ -122,6 +123,26 @@ export function createSendProcessor({
       return { action: "stopped", reason: "SUPPRESSED" };
     }
 
+    // Warm-up ramp: day 1 is 10/day, then +10/day up to the campaign daily limit.
+    // The cap holds at 10 when bounce rate is over 2% (the campaign also auto-pauses).
+    let warmupDay = 1;
+    let bounceRate = 0;
+    if (campaign.warmup) {
+      warmupDay = warmupDayNumber(campaign.warmupStartedAt, nowMs);
+      if (campaign.warmupStartedAt) {
+        const [sentCount, bouncedCount] = await Promise.all([
+          prisma.message.count({
+            where: {
+              campaignId: campaign.id,
+              status: { in: ["SENT", "DELIVERED", "OPENED", "REPLIED", "BOUNCED"] },
+            },
+          }),
+          prisma.message.count({ where: { campaignId: campaign.id, status: "BOUNCED" } }),
+        ]);
+        bounceRate = sentCount > 0 ? bouncedCount / sentCount : 0;
+      }
+    }
+
     const domain = recipientDomain(message.contact.email);
     const keys = redisKeys(campaign.id, message.userId, domain, nowMs);
     const [dailyRaw, hourlyRaw, domainTtl, gapRaw] = await Promise.all([
@@ -138,6 +159,8 @@ export function createSendProcessor({
       hourlyCount: Number(hourlyRaw) || 0,
       domainAvailableInMs: domainTtl > 0 ? domainTtl : 0,
       nextSendAtMs: Number(gapRaw) || 0,
+      warmupDay: campaign.warmup ? warmupDay : null,
+      bounceRate,
     });
 
     if (!gate.allowed) {
@@ -146,6 +169,7 @@ export function createSendProcessor({
         campaignId: campaign.id,
         reason: gate.reason,
         delayMs: gate.delayMs,
+        ...(campaign.warmup ? { warmupDay } : {}),
       });
       return { action: "delayed", reason: gate.reason, delayMs: gate.delayMs };
     }
@@ -263,6 +287,15 @@ export function createSendProcessor({
           },
         },
       }),
+      // Warm-up day 1 starts at the first sent mail of the campaign.
+      ...(campaign.warmup && !campaign.warmupStartedAt
+        ? [
+            prisma.campaign.updateMany({
+              where: { id: campaign.id, warmupStartedAt: null },
+              data: { warmupStartedAt: sentAt },
+            }),
+          ]
+        : []),
     ]);
 
     // Random gap before the next mail in this campaign.

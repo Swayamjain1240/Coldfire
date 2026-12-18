@@ -135,7 +135,8 @@ export default function CampaignForm() {
             <span>
               Warm-up mode
               <span className="block text-xs text-slate-500">
-                Starts slow (10 per day) to protect a new sender domain. Keep it on.
+                Starts at 10 per day, then adds 10 per day up to the daily limit. Keep it on for a new
+                sender domain.
               </span>
             </span>
           </label>

@@ -758,7 +758,13 @@ export default function CampaignWorkspace({ campaign, recentMessages = [], draft
             </div>
             <div className="flex justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
               <dt className="text-slate-400">Warm-up</dt>
-              <dd className="font-medium">{campaign.warmup ? "On (10/day)" : "Off"}</dd>
+              <dd className="font-medium">
+                {campaign.warmup
+                  ? campaign.warmupStarted
+                    ? `On · day ${campaign.warmupDay}, up to ${campaign.warmupCap}/day`
+                    : "On · starts at 10/day, then +10/day"
+                  : "Off"}
+              </dd>
             </div>
             <div className="flex justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
               <dt className="text-slate-400">Gap between mails</dt>

@@ -60,6 +60,20 @@ export function getEnv() {
   // Optional until the webhook is used. Never fail boot for it.
   const emailWebhookSecret = (process.env.EMAIL_WEBHOOK_SECRET ?? "").trim();
 
+  // Sender address for the DNS gate screen and the live send gate. Not a secret.
+  const mailFrom = (process.env.MAIL_FROM ?? "").trim();
+  const dkimSelectorRaw = (process.env.DNS_DKIM_SELECTOR ?? "resend").trim().toLowerCase() || "resend";
+  if (!/^[a-z0-9-]{1,63}$/.test(dkimSelectorRaw)) {
+    problems.push("DNS_DKIM_SELECTOR (use letters, numbers and dashes only)");
+  }
+  const dkimSelector = /^[a-z0-9-]{1,63}$/.test(dkimSelectorRaw) ? dkimSelectorRaw : "resend";
+
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid environment configuration. Fix these in .env: ${problems.join(", ")}`,
+    );
+  }
+
   cached = Object.freeze({
     nodeEnv,
     isProd,
@@ -70,6 +84,8 @@ export function getEnv() {
     sessionSecret,
     mailTestMode,
     emailWebhookSecret,
+    mailFrom,
+    dkimSelector,
   });
   return cached;
 }

@@ -9,6 +9,7 @@ import {
 } from "@coldfire/core";
 import { readJson, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { checkSenderDomainGate } from "@/lib/dns-check";
 import { enqueueSendJobs } from "@/lib/queue";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,6 +62,24 @@ export const POST = route(
       throw new AppError(ERROR_CODES.VALIDATION_FAILED, "Save your sender profile first.", {
         fields: { profile: "Save your sender profile first." },
       });
+    }
+
+    // Phase 8: live sending needs a passing DNS gate for the sender domain.
+    // Test mode never calls DNS: every mail goes to TEST_INBOX.
+    if (!env.mailTestMode) {
+      const gate = await checkSenderDomainGate({ env });
+      if (!gate.ok) {
+        await audit(user.id, "CAMPAIGN_SEND_BLOCKED_DNS", {
+          campaignId: campaign.id,
+          domain: gate.domain,
+          missing: gate.missing,
+        });
+        throw new AppError(
+          ERROR_CODES.VALIDATION_FAILED,
+          `DNS gate failed for ${gate.domain || "the sender domain"}. Open the Domain screen and add the missing records.`,
+          { fields: { domain: gate.missing?.join(", ") || "DNS gate failed." } },
+        );
+      }
     }
 
     // Phase 6: approved drafts go first. Their text is already checked and approved.
