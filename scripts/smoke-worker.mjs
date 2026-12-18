@@ -15,10 +15,12 @@ import IORedis from "ioredis";
 import { DelayedError, Queue, Worker } from "bullmq";
 import { prisma } from "@coldfire/db";
 import {
+  FOLLOWUP_DELAY_DAYS,
   SEND_GATE_REASONS,
   SEND_MAX_ATTEMPTS,
   SEND_QUEUE_NAME,
   buildTestMail,
+  followUpIdempotencyKey,
   retryDelayMs,
 } from "@coldfire/core";
 import { createCaptureMailer } from "@coldfire/mailer";
@@ -26,6 +28,8 @@ import { AiProviderError } from "@coldfire/ai";
 import { getWorkerEnv } from "../apps/worker/src/env.js";
 import { createGenerateProcessor, aiMessageKey } from "../apps/worker/src/generate-processor.js";
 import { createSendProcessor, redisKeys } from "../apps/worker/src/processor.js";
+import { createFollowUpProcessor } from "../apps/worker/src/followup-processor.js";
+import { createReplyProcessor, pollRepliesOnce } from "../apps/worker/src/reply-poller.js";
 
 try {
   loadEnvFile(fileURLToPath(new URL("../.env", import.meta.url)));
@@ -70,7 +74,9 @@ let userId = null;
 let campaignId = null;
 let campaign2Id = null;
 let campaign3Id = null;
-const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io", "live.io"];
+let campaign7Id = null;
+let campaign8Id = null;
+const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io", "live.io", "reply.io", "follow.io"];
 
 async function cleanupRedis() {
   const patterns = [];
@@ -82,6 +88,12 @@ async function cleanupRedis() {
   }
   if (campaign3Id) {
     patterns.push(`rl:day:${campaign3Id}:*`, `rl:gap:${campaign3Id}`);
+  }
+  if (campaign7Id) {
+    patterns.push(`rl:day:${campaign7Id}:*`, `rl:gap:${campaign7Id}`);
+  }
+  if (campaign8Id) {
+    patterns.push(`rl:day:${campaign8Id}:*`, `rl:gap:${campaign8Id}`);
   }
   if (userId) patterns.push(`rl:mailbox:${userId}:*`);
   for (const domain of domains) patterns.push(`rl:domain:${domain}`);
@@ -586,6 +598,293 @@ async function main() {
   const pausedGen = await processGenerateJob(genJob(g1.id));
   check("generate: paused campaign is skipped", [pausedGen.action, pausedGen.reason], ["skipped", "CAMPAIGN_PAUSED"]);
   await prisma.campaign.update({ where: { id: campaign4Id }, data: { status: "DRAFT", pausedReason: null } });
+
+  // 12. Phase 7: reply detection, labels, opt-out and follow-up rules.
+  const campaign7 = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke replies ${stamp}`,
+      status: "SENDING",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: false,
+    },
+    select: { id: true },
+  });
+  campaign7Id = campaign7.id;
+  const rc = {};
+  for (const [key, email, name, company] of [
+    ["r1", "riya@reply.io", "Riya Rao", "ReplyCo"],
+    ["r2", "rohan@reply.io", "Rohan Sen", "ReplyCo"],
+    ["r3", "reva@reply.io", "Reva Das", "ReplyCo"],
+    ["r4", "ravi@reply.io", "Ravi Iyer", "ReplyCo"],
+    ["r5", "ruhi@reply.io", "Ruhi Khan", "ReplyCo"],
+    ["f1", "fara@follow.io", "Fara Rao", "FollowCo"],
+    ["f2", "firoz@follow.io", "Firoz Sen", "FollowCo"],
+    ["f3", "farah@follow.io", "Farah Das", "FollowCo"],
+    ["f4", "faiz@follow.io", "Faiz Iyer", "FollowCo"],
+  ]) {
+    rc[key] = await prisma.contact.create({
+      data: { campaignId: campaign7Id, email, name, company, status: "VALID" },
+      select: { id: true, email: true, name: true },
+    });
+  }
+  const sentAt = new Date(nowValue - 24 * 3600 * 1000);
+  async function makeSent(contact, suffix, status = "SENT", extra = {}) {
+    const row = await prisma.message.create({
+      data: {
+        campaignId: campaign7Id,
+        contactId: contact.id,
+        userId,
+        subject: "Quick intro",
+        body: "Original sent mail body.",
+        status,
+        sentAt,
+        idempotencyKey: `smoke:${campaign7Id}:${contact.id}:${suffix}`,
+        followUpDueAt: new Date(nowValue),
+        ...extra,
+      },
+      select: { id: true },
+    });
+    return row;
+  }
+  const mR1 = await makeSent(rc.r1, "r1");
+  const mR2 = await makeSent(rc.r2, "r2", "DELIVERED");
+  const mR3 = await makeSent(rc.r3, "r3", "OPENED");
+  const mR4 = await makeSent(rc.r4, "r4", "SENT");
+  const mR5 = await makeSent(rc.r5, "r5", "SENT");
+  const mF1 = await makeSent(rc.f1, "f1", "DELIVERED");
+  const mF2 = await makeSent(rc.f2, "f2", "REPLIED", { repliedAt: new Date(nowValue) });
+  const mF3 = await makeSent(rc.f3, "f3", "SENT");
+  const mF4 = await makeSent(rc.f4, "f4", "SENT");
+  await prisma.suppressionEntry.create({ data: { userId, email: rc.f3.email, reason: "MANUAL" } });
+
+  async function makePendingFollowUp(contact, keySuffix, status = "QUEUED") {
+    return prisma.message.create({
+      data: {
+        campaignId: campaign7Id,
+        contactId: contact.id,
+        userId,
+        subject: "Following up: Quick intro",
+        body: "Pending follow-up mail body.",
+        status,
+        isFollowUp: true,
+        idempotencyKey: followUpIdempotencyKey(campaign7Id, contact.id) + keySuffix,
+      },
+      select: { id: true },
+    });
+  }
+  await makePendingFollowUp(rc.r1, "");
+  const pendingR2 = await makePendingFollowUp(rc.r2, "");
+  await makePendingFollowUp(rc.r3, "");
+
+  const phase7Audits = [];
+  const audit7 = async (userIdArg, action, meta) => phase7Audits.push({ userId: userIdArg, action, meta });
+  const { processIncomingReply } = createReplyProcessor({
+    prisma,
+    audit: audit7,
+    logger: () => {},
+    now: () => new Date(nowValue),
+  });
+  const imapUser = "owner@coldfire.test";
+  const baseReply = { ownerUserId: userId, imapUser };
+
+  const reply1 = await processIncomingReply({
+    ...baseReply,
+    reply: {
+      uid: 101,
+      uidValidity: 7,
+      from: "Riya Rao <Riya@Reply.io>",
+      subject: "Re: Quick intro",
+      text: "I am interested. Can we schedule a call?",
+      receivedAt: new Date(nowValue),
+    },
+  });
+  check("reply: interested reply is stored and labeled", [reply1.action, reply1.label, reply1.suppressed, reply1.cancelledFollowUps], ["replied", "INTERESTED", false, 1]);
+  const mR1After = await prisma.message.findUnique({ where: { id: mR1.id }, select: { status: true, replyLabel: true, repliedAt: true } });
+  check("reply: message becomes REPLIED with label", [mR1After.status, mR1After.replyLabel, Boolean(mR1After.repliedAt)], ["REPLIED", "INTERESTED", true]);
+  check("reply: REPLIED and REPLY_LABELED events written", [await prisma.event.count({ where: { messageId: mR1.id, type: "REPLIED" } }), await prisma.event.count({ where: { messageId: mR1.id, type: "REPLY_LABELED" } })], [1, 1]);
+  check("reply: pending follow-up is STOPPED", (await prisma.message.findFirst({ where: { campaignId: campaign7Id, contactId: rc.r1.id, isFollowUp: true } })).status, "STOPPED");
+  check("reply: interested reply adds no suppression", await prisma.suppressionEntry.count({ where: { userId, email: rc.r1.email } }), 0);
+
+  const reply1Dup = await processIncomingReply({
+    ...baseReply,
+    reply: {
+      uid: 101,
+      uidValidity: 7,
+      from: "riya@reply.io",
+      subject: "Re: Quick intro",
+      text: "I am interested. Can we schedule a call?",
+      receivedAt: new Date(nowValue),
+    },
+  });
+  check("reply: same IMAP message is a duplicate", reply1Dup.action, "duplicate");
+  check("reply: duplicate writes no second reply row", await prisma.reply.count({ where: { messageId: mR1.id } }), 1);
+
+  const reply2 = await processIncomingReply({
+    ...baseReply,
+    reply: {
+      uid: 102,
+      uidValidity: 7,
+      from: rc.r2.email,
+      subject: "Automatic reply: Quick intro",
+      text: "I am out of the office until Monday.",
+      receivedAt: new Date(nowValue),
+    },
+  });
+  check("reply: auto-reply is labeled AUTO_REPLY", [reply2.action, reply2.label], ["labeled_auto_reply", "AUTO_REPLY"]);
+  const mR2After = await prisma.message.findUnique({ where: { id: mR2.id }, select: { status: true, replyLabel: true, repliedAt: true } });
+  check("reply: auto-reply does not mark REPLIED", [mR2After.status, mR2After.replyLabel, mR2After.repliedAt], ["DELIVERED", "AUTO_REPLY", null]);
+  check("reply: auto-reply writes no REPLIED event", await prisma.event.count({ where: { messageId: mR2.id, type: "REPLIED" } }), 0);
+  check("reply: auto-reply keeps the follow-up", (await prisma.message.findUnique({ where: { id: pendingR2.id }, select: { status: true } })).status, "QUEUED");
+
+  const reply3 = await processIncomingReply({
+    ...baseReply,
+    reply: {
+      uid: 103,
+      uidValidity: 7,
+      from: rc.r3.email,
+      subject: "Re: Quick intro",
+      text: "Not interested. Please remove me from your list.",
+      receivedAt: new Date(nowValue),
+    },
+  });
+  check("reply: no plus opt-out suppresses the address", [reply3.label, reply3.isOptOut, reply3.suppressed], ["NO", true, true]);
+  const supp3 = await prisma.suppressionEntry.findUnique({ where: { userId_email: { userId, email: rc.r3.email } }, select: { reason: true } });
+  check("reply: opt-out adds UNSUBSCRIBED suppression", supp3?.reason, "UNSUBSCRIBED");
+  check("reply: opt-out stops the pending follow-up", (await prisma.message.findFirst({ where: { campaignId: campaign7Id, contactId: rc.r3.id, isFollowUp: true }, select: { status: true } })).status, "STOPPED");
+  check("reply: opt-out writes a suppression audit row", phase7Audits.some((a) => a.action === "SUPPRESSION_ADDED" && a.meta?.reason === "UNSUBSCRIBED"), true);
+
+  const reply4 = await processIncomingReply({
+    ...baseReply,
+    reply: {
+      uid: 104,
+      uidValidity: 7,
+      from: rc.r4.email,
+      subject: "Re: Quick intro",
+      text: "I saw your note today.",
+      receivedAt: new Date(nowValue),
+    },
+  });
+  check("reply: unclear text goes to UNCLEAR and stops follow-up", [reply4.label, reply4.suppressed], ["UNCLEAR", false]);
+  check("reply: unclear reply still marks REPLIED", (await prisma.message.findUnique({ where: { id: mR4.id }, select: { status: true } })).status, "REPLIED");
+
+  const unknownReply = await processIncomingReply({
+    ...baseReply,
+    reply: {
+      uid: 105,
+      uidValidity: 7,
+      from: "stranger@unknown.io",
+      subject: "Hello",
+      text: "Who are you?",
+      receivedAt: new Date(nowValue),
+    },
+  });
+  check("reply: unknown sender is ignored", [unknownReply.action, unknownReply.reason], ["skipped", "UNKNOWN_SENDER"]);
+  check("reply: unknown sender writes no reply row", await prisma.reply.count({ where: { fromEmail: "stranger@unknown.io" } }), 0);
+
+  const fakeImap = {
+    name: "fake",
+    async listRecent() {
+      return [
+        { uid: 201, uidValidity: 9, from: rc.r5.email, subject: "Re: Quick intro", text: "Tell me more about the role.", receivedAt: new Date(nowValue) },
+        { uid: 101, uidValidity: 7, from: rc.r1.email, subject: "Re: Quick intro", text: "I am interested. Can we schedule a call?", receivedAt: new Date(nowValue) },
+      ];
+    },
+    async close() {},
+  };
+  const poll1 = await pollRepliesOnce({ prisma, imapClient: fakeImap, imapUser, ownerUserId: userId, audit: audit7, logger: () => {} });
+  check("poll: one new reply, one duplicate", [poll1.fetched, poll1.processed, poll1.duplicates], [2, 1, 1]);
+  check("poll: new reply marks the message REPLIED", (await prisma.message.findUnique({ where: { id: mR5.id }, select: { status: true } })).status, "REPLIED");
+  const poll2 = await pollRepliesOnce({ prisma, imapClient: fakeImap, imapUser, ownerUserId: userId, audit: audit7, logger: () => {} });
+  check("poll: a second poll adds nothing", [poll2.fetched, poll2.processed, poll2.duplicates], [2, 0, 2]);
+
+  const followUpCalls = [];
+  const { processFollowUpJob } = createFollowUpProcessor({
+    prisma,
+    enqueueSend: async (id) => followUpCalls.push(id),
+    now: () => nowValue + 5000,
+    logger: () => {},
+  });
+  await prisma.campaign.update({ where: { id: campaign7Id }, data: { status: "COMPLETED", pausedReason: null } });
+  const f1Result = await processFollowUpJob({ data: { messageId: mF1.id } });
+  const f1Row = await prisma.message.findFirst({ where: { campaignId: campaign7Id, contactId: rc.f1.id, isFollowUp: true } });
+  check("follow-up: queued once for a delivered mail", [f1Result.action, followUpCalls.length, followUpCalls[0] === f1Row?.id], ["followup_queued", 1, true]);
+  check("follow-up: row is QUEUED with the follow-up key", [f1Row?.status, f1Row?.isFollowUp, f1Row?.idempotencyKey], ["QUEUED", true, followUpIdempotencyKey(campaign7Id, rc.f1.id)]);
+  check("follow-up: body has greeting, company and footer", [f1Row?.body.startsWith("Hi Fara,"), f1Row?.body.includes("FollowCo"), f1Row?.body.includes("12 MG Road, Pune 411001"), f1Row?.body.includes("Reply STOP to opt out.")], [true, true, true, true]);
+  check("follow-up: subject is a follow-up to the first mail", f1Row?.subject, "Following up: Quick intro");
+  const mF1After = await prisma.message.findUnique({ where: { id: mF1.id }, select: { followUpSentAt: true } });
+  check("follow-up: original mail is marked and completed campaign is SENDING again", [Boolean(mF1After.followUpSentAt), (await prisma.campaign.findUnique({ where: { id: campaign7Id }, select: { status: true } })).status, await prisma.event.count({ where: { messageId: mF1.id, type: "FOLLOWUP_QUEUED" } })], [true, "SENDING", 1]);
+
+  const f1Again = await processFollowUpJob({ data: { messageId: mF1.id } });
+  check("follow-up: a second check sends nothing more", [f1Again.action, f1Again.reason, await prisma.message.count({ where: { campaignId: campaign7Id, contactId: rc.f1.id, isFollowUp: true } }), followUpCalls.length], ["skipped", "ALREADY_SENT", 1, 1]);
+
+  const f2Result = await processFollowUpJob({ data: { messageId: mF2.id } });
+  check("follow-up: replied contact gets no follow-up", [f2Result.action, f2Result.reason], ["skipped", "REPLIED"]);
+  const f3Result = await processFollowUpJob({ data: { messageId: mF3.id } });
+  check("follow-up: suppressed contact gets no follow-up", [f3Result.action, f3Result.reason], ["skipped", "SUPPRESSED"]);
+  await prisma.campaign.update({ where: { id: campaign7Id }, data: { status: "PAUSED", pausedReason: "TEST" } });
+  const f4Result = await processFollowUpJob({ data: { messageId: mF4.id } });
+  check("follow-up: paused campaign gets no follow-up", [f4Result.action, f4Result.reason], ["skipped", "CAMPAIGN_PAUSED"]);
+  await prisma.campaign.update({ where: { id: campaign7Id }, data: { status: "SENDING", pausedReason: null } });
+  await prisma.message.update({ where: { id: mF4.id }, data: { followUpDisabled: true } });
+  const f4Disabled = await processFollowUpJob({ data: { messageId: mF4.id } });
+  check("follow-up: disabled contact gets no follow-up", [f4Disabled.action, f4Disabled.reason], ["skipped", "FOLLOWUP_DISABLED"]);
+  const f1FollowUp = await processFollowUpJob({ data: { messageId: f1Row.id } });
+  check("follow-up: a follow-up never makes a third mail", [f1FollowUp.action, f1FollowUp.reason], ["skipped", "MAX_TWO_MAILS"]);
+
+  const campaign8 = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke follow-up schedule ${stamp}`,
+      status: "SENDING",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: false,
+    },
+    select: { id: true },
+  });
+  campaign8Id = campaign8.id;
+  const s1 = await prisma.contact.create({
+    data: { campaignId: campaign8Id, email: "sched@follow.io", name: "Sched One", status: "VALID" },
+    select: { id: true, email: true, name: true },
+  });
+  const mailS = buildTestMail({ profile, contact: s1 });
+  const msgS = await prisma.message.create({
+    data: {
+      campaignId: campaign8Id,
+      contactId: s1.id,
+      userId,
+      subject: mailS.subject,
+      body: mailS.text,
+      status: "QUEUED",
+      idempotencyKey: `smoke:${campaign8Id}:${s1.id}`,
+    },
+    select: { id: true },
+  });
+  await cleanupRedis();
+  const scheduledChecks = [];
+  const scheduleMailer = { name: "stub", async send() { return { id: "stub-follow-sched", provider: "stub" }; } };
+  const sendWithFollowUp = createSendProcessor({
+    prisma,
+    redis,
+    mailer: scheduleMailer,
+    env,
+    now: () => nowValue,
+    rng: () => 0.5,
+    logger: () => {},
+    enqueueFollowUp: async (messageId, delayMs) => scheduledChecks.push({ messageId, delayMs }),
+  });
+  const schedResult = await sendWithFollowUp.processSendJob({ data: { messageId: msgS.id } });
+  const sentRow = await prisma.message.findUnique({ where: { id: msgS.id }, select: { status: true, followUpDueAt: true } });
+  const dueDelta = sentRow.followUpDueAt ? sentRow.followUpDueAt.getTime() - nowValue : -1;
+  check("send: schedules one delayed follow-up check", [schedResult.action, scheduledChecks.length, scheduledChecks[0]?.messageId], ["sent", 1, msgS.id]);
+  check("send: follow-up delay is 4 days", dueDelta, FOLLOWUP_DELAY_DAYS * 24 * 3600 * 1000);
+  check("send: follow-up schedule call gets the same delay", scheduledChecks[0]?.delayMs, FOLLOWUP_DELAY_DAYS * 24 * 3600 * 1000);
 
   console.log("----");
   console.log(`PASS=${pass} FAIL=${failn} (user: worker-smoke-${stamp}@example.com)`);

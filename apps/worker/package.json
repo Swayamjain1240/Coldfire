@@ -14,6 +14,8 @@
     "@coldfire/db": "0.1.0",
     "@coldfire/mailer": "0.1.0",
     "bullmq": "6.7.14",
-    "ioredis": "6.2.0"
+    "imapflow": "2.15.0",
+    "ioredis": "6.2.0",
+    "mailparser": "3.15.5"
   }
 }

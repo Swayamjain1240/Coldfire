@@ -1,16 +1,26 @@
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import IORedis from "ioredis";
-import { DelayedError, Worker } from "bullmq";
+import { DelayedError, Queue, Worker } from "bullmq";
 import { prisma } from "@coldfire/db";
-import { GENERATE_QUEUE_NAME, SEND_QUEUE_NAME, retryDelayMs } from "@coldfire/core";
+import {
+  FOLLOWUP_QUEUE_NAME,
+  GENERATE_QUEUE_NAME,
+  SEND_MAX_ATTEMPTS,
+  SEND_QUEUE_NAME,
+  retryDelayMs,
+} from "@coldfire/core";
 import { createWriterFromConfig } from "@coldfire/ai";
 import { createMailerFromConfig } from "@coldfire/mailer";
 import { getWorkerEnv } from "./env.js";
 import { createGenerateProcessor } from "./generate-processor.js";
 import { createSendProcessor } from "./processor.js";
+import { createFollowUpProcessor } from "./followup-processor.js";
+import { createImapClientFromConfig } from "./imap.js";
+import { createReplyPoller } from "./reply-poller.js";
 
-// Coldfire worker. Send queue (safety limits) and AI draft queue.
+// Coldfire worker. Send queue (safety limits), AI draft queue, follow-up queue and
+// the IMAP reply poller (only when IMAP_HOST, IMAP_USER and IMAP_PASSWORD are set).
 
 function log(entry) {
   console.log(JSON.stringify(entry));
@@ -45,14 +55,47 @@ async function main() {
     });
   });
 
+  const sendQueue = new Queue(SEND_QUEUE_NAME, { connection });
+  const followUpQueue = new Queue(FOLLOWUP_QUEUE_NAME, { connection });
+
   const { processSendJob } = createSendProcessor({
     prisma,
     redis: connection,
     mailer,
     env,
     logger: log,
+    enqueueFollowUp: async (messageId, delayMs) => {
+      await followUpQueue.add(
+        "followup",
+        { messageId },
+        {
+          jobId: `followup-${messageId}`,
+          delay: Math.max(0, Number(delayMs) || 0),
+          attempts: 2,
+          removeOnComplete: { count: 1000 },
+          removeOnFail: { count: 1000 },
+        },
+      );
+    },
   });
   const { processGenerateJob } = createGenerateProcessor({ prisma, writer, logger: log });
+  const { processFollowUpJob } = createFollowUpProcessor({
+    prisma,
+    logger: log,
+    enqueueSend: async (messageId) => {
+      await sendQueue.add(
+        "send",
+        { messageId },
+        {
+          jobId: messageId,
+          attempts: SEND_MAX_ATTEMPTS,
+          backoff: { type: "coldfire" },
+          removeOnComplete: { count: 1000 },
+          removeOnFail: { count: 5000 },
+        },
+      );
+    },
+  });
 
   const worker = new Worker(
     SEND_QUEUE_NAME,
@@ -135,16 +178,72 @@ async function main() {
     });
   });
 
+  const followUpWorker = new Worker(
+    FOLLOWUP_QUEUE_NAME,
+    async (job) => processFollowUpJob(job),
+    { connection, concurrency: 1 },
+  );
+  followUpWorker.on("completed", (job, result) => {
+    log({
+      ts: new Date().toISOString(),
+      level: "info",
+      event: "followup_completed",
+      jobId: job?.id ?? null,
+      action: result?.action ?? null,
+      reason: result?.reason ?? null,
+    });
+  });
+  followUpWorker.on("failed", (job, error) => {
+    log({
+      ts: new Date().toISOString(),
+      level: "error",
+      event: "followup_failed",
+      jobId: job?.id ?? null,
+      error: error?.name ?? "Error",
+    });
+  });
+  followUpWorker.on("error", (error) => {
+    log({
+      ts: new Date().toISOString(),
+      level: "error",
+      event: "followup_worker_error",
+      error: error?.name ?? "Error",
+    });
+  });
+
+  // Reply polling is off while IMAP_* is empty. No external IMAP call is made.
+  let replyPoller = null;
+  let imapClient = null;
+  if (env.imapEnabled) {
+    imapClient = createImapClientFromConfig({
+      host: env.imapHost,
+      port: env.imapPort,
+      user: env.imapUser,
+      password: env.imapPassword,
+    });
+    replyPoller = createReplyPoller({
+      prisma,
+      imapClient,
+      imapUser: env.imapUser,
+      logger: log,
+    });
+    replyPoller.start();
+  } else {
+    log({ ts: new Date().toISOString(), level: "info", event: "imap_disabled" });
+  }
+
   log({
     ts: new Date().toISOString(),
     level: "info",
     event: "worker_ready",
     queue: SEND_QUEUE_NAME,
     generateQueue: GENERATE_QUEUE_NAME,
+    followupQueue: FOLLOWUP_QUEUE_NAME,
     testMode: env.testMode,
     transport: env.mailTransport,
     aiWriter: writer.name,
     aiMode: env.aiMode,
+    imap: env.imapEnabled ? "enabled" : "disabled",
   });
 
   let closing = false;
@@ -153,8 +252,13 @@ async function main() {
     closing = true;
     log({ ts: new Date().toISOString(), level: "info", event: "worker_stopping", signal });
     try {
+      replyPoller?.stop();
+      await imapClient?.close?.();
+      await followUpWorker.close();
       await generateWorker.close();
       await worker.close();
+      await followUpQueue.close();
+      await sendQueue.close();
       await connection.quit();
       await prisma.$disconnect();
     } catch {

@@ -72,6 +72,37 @@ test("AI key without a model and bad provider name fail without leaking values",
   );
 });
 
+test("IMAP polling is off when IMAP vars are empty", () => {
+  const env = getWorkerEnv(BASE);
+  assert.equal(env.imapEnabled, false);
+  assert.equal(env.imapPort, 993);
+  assert.equal(env.imapHost, "");
+});
+
+test("complete IMAP env enables polling", () => {
+  const env = getWorkerEnv({
+    ...BASE,
+    IMAP_HOST: "imap.example.com",
+    IMAP_PORT: "1993",
+    IMAP_USER: "owner@example.com",
+    IMAP_PASSWORD: "app-password-test",
+  });
+  assert.equal(env.imapEnabled, true);
+  assert.equal(env.imapPort, 1993);
+  assert.equal(env.imapHost, "imap.example.com");
+});
+
+test("partial IMAP env fails with names only and no password leak", () => {
+  assert.throws(
+    () => getWorkerEnv({ ...BASE, IMAP_USER: "owner@example.com", IMAP_PASSWORD: "app-secret-value" }),
+    (error) => /IMAP_HOST/.test(error.message) && !/app-secret-value/.test(error.message),
+  );
+  assert.throws(
+    () => getWorkerEnv({ ...BASE, IMAP_HOST: "imap.example.com", IMAP_PORT: "forty" }),
+    /IMAP_PORT/,
+  );
+});
+
 test("bad boolean, bad URLs and missing MAIL_FROM are named", () => {
   assert.throws(() => getWorkerEnv({ ...BASE, MAIL_TEST_MODE: "maybe" }), /MAIL_TEST_MODE/);
   assert.throws(

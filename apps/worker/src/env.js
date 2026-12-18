@@ -64,6 +64,23 @@ export function getWorkerEnv(source = process.env) {
   }
   const aiMode = aiProvider === "openai" && aiApiKey ? "openai" : "offline";
 
+  // Reply polling (worker only). Empty IMAP vars mean polling is off, not an error.
+  const imapHost = (source.IMAP_HOST ?? "").trim();
+  const imapUser = (source.IMAP_USER ?? "").trim();
+  const imapPassword = (source.IMAP_PASSWORD ?? "").trim();
+  const imapPortRaw = (source.IMAP_PORT ?? "993").trim() || "993";
+  const imapPort = Number(imapPortRaw);
+  if (!Number.isInteger(imapPort) || imapPort < 1 || imapPort > 65535) {
+    problems.push("IMAP_PORT (must be a whole number 1-65535)");
+  }
+  const imapAny = Boolean(imapHost || imapUser || imapPassword);
+  if (imapAny) {
+    if (!imapHost) problems.push("IMAP_HOST (required when IMAP_USER or IMAP_PASSWORD is set)");
+    if (!imapUser) problems.push("IMAP_USER (required when IMAP_HOST or IMAP_PASSWORD is set)");
+    if (!imapPassword) problems.push("IMAP_PASSWORD (required when IMAP_HOST or IMAP_USER is set)");
+  }
+  const imapEnabled = Boolean(imapHost && imapUser && imapPassword);
+
   if (problems.length > 0) {
     throw new Error(`Invalid worker environment. Fix these in .env: ${problems.join(", ")}`);
   }
@@ -87,5 +104,10 @@ export function getWorkerEnv(source = process.env) {
     aiApiKey,
     aiModel,
     aiMode,
+    imapHost,
+    imapPort,
+    imapUser,
+    imapPassword,
+    imapEnabled,
   });
 }

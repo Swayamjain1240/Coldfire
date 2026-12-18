@@ -3,6 +3,7 @@ import {
   SEND_MAX_ATTEMPTS,
   computeSendGate,
   createCampaignHealthChecker,
+  followUpDelayMs,
   randomGapMs,
   recipientDomain,
   utcDatePart,
@@ -49,6 +50,7 @@ export function createSendProcessor({
   now = () => Date.now(),
   rng = Math.random,
   logger = () => {},
+  enqueueFollowUp = null,
 } = {}) {
   const checkCampaignHealth = createCampaignHealthChecker({
     prisma,
@@ -238,6 +240,8 @@ export function createSendProcessor({
     }
 
     const sentAt = new Date(nowMs);
+    const delayMs = followUpDelayMs();
+    const followUpDueAt = message.isFollowUp ? null : new Date(nowMs + delayMs);
     await prisma.$transaction([
       prisma.message.update({
         where: { id: message.id },
@@ -246,6 +250,7 @@ export function createSendProcessor({
           sentAt,
           providerMessageId: result.id ?? null,
           lastError: null,
+          ...(followUpDueAt ? { followUpDueAt } : {}),
         },
       }),
       prisma.event.create({
@@ -270,6 +275,18 @@ export function createSendProcessor({
       provider: result.provider ?? "unknown",
       testMode: prepared.redirected,
     });
+
+    // One delayed follow-up check per sent mail. A follow-up mail never schedules another.
+    if (followUpDueAt && enqueueFollowUp) {
+      try {
+        await enqueueFollowUp(message.id, delayMs);
+      } catch (error) {
+        log(logger, "error", "followup_enqueue_failed", {
+          messageId: message.id,
+          error: error?.name ?? "Error",
+        });
+      }
+    }
 
     const health = await checkCampaignHealth(campaign.id);
     if (!health.paused) {
