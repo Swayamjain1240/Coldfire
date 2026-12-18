@@ -13,6 +13,8 @@ import { verifyPassword } from "@/lib/password";
 import { clearSessionCookie } from "@/lib/session";
 import { deleteUserResumes } from "@/lib/storage";
 
+const WRONG_PASSWORD = "Password is incorrect.";
+
 // Delete the signed-in account. Confirm step: body must have { confirm: "DELETE", password }.
 // The service adds every user address to the global do-not-contact list, writes one
 // ACCOUNT_DELETED audit row, deletes the user (cascades all data) and removes resumes.
@@ -40,8 +42,8 @@ export const DELETE = route(
     const valid = await verifyPassword(row.passwordHash, data.password);
     if (!valid) {
       await audit(user.id, "ACCOUNT_DELETE_REFUSED", { reason: "BAD_PASSWORD" });
-      throw new AppError(ERROR_CODES.VALIDATION_FAILED, "Password is incorrect.", {
-        fields: { password: "Password is incorrect." },
+      throw new AppError(ERROR_CODES.VALIDATION_FAILED, WRONG_PASSWORD, {
+        fields: { password: WRONG_PASSWORD },
       });
     }
 
