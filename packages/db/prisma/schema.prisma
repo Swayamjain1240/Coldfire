@@ -98,6 +98,7 @@ model User {
   suppressionList SuppressionEntry[]
   mailboxes       Mailbox[]
   replies         Reply[]
+  domainChecks    DomainCheck[]
   auditLogs       AuditLog[]
 }
 
@@ -142,6 +143,7 @@ model Campaign {
   gapMaxSeconds       Int            @default(300)
   perDomainGapSeconds Int            @default(60)
   warmup              Boolean        @default(true)
+  warmupStartedAt     DateTime?
   pausedReason        String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
@@ -268,6 +270,24 @@ model Reply {
 
   @@index([userId, receivedAt])
   @@index([messageId])
+}
+
+model DomainCheck {
+  id        String   @id @default(uuid())
+  userId    String
+  domain    String
+  ok        Boolean  @default(false)
+  spf       Boolean  @default(false)
+  dkim      Boolean  @default(false)
+  dmarc     Boolean  @default(false)
+  checkedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, domain])
+  @@index([userId, checkedAt])
 }
 
 model AuditLog {

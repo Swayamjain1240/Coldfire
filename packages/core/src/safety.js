@@ -1,5 +1,6 @@
 import { SAFETY_DEFAULTS } from "./constants.js";
 import { normalizeEmail } from "./validators.js";
+import { warmupDailyLimit } from "./warmup.js";
 
 // Pure safety rules for sending. No DB or Redis calls here.
 // Slow and safe: daily cap, warm-up cap, hourly cap, random gap, per-domain gap,
@@ -32,10 +33,20 @@ function clamp(n, min, max) {
   return Math.min(max, Math.max(min, n));
 }
 
-// Warm-up caps the daily limit at 10, whatever the campaign says.
-export function effectiveDailyLimit(campaign) {
+// Warm-up caps the daily limit. Day 1 is 10/day, then +10/day up to the campaign limit.
+// Without warmupDay (old callers), warm-up holds at the day 1 cap of 10.
+export function effectiveDailyLimit(campaign, options = {}) {
   const limit = clamp(toInt(campaign?.dailyLimit, SAFETY_DEFAULTS.DAILY_LIMIT), 1, DAILY_LIMIT_MAX);
-  if (campaign?.warmup) return Math.min(limit, SAFETY_DEFAULTS.WARMUP_DAILY_LIMIT);
+  if (campaign?.warmup) {
+    const warmupDay = Number(options?.warmupDay);
+    if (Number.isFinite(warmupDay) && warmupDay > 0) {
+      return Math.min(
+        limit,
+        warmupDailyLimit({ day: warmupDay, dailyLimit: limit, bounceRate: options?.bounceRate ?? 0 }),
+      );
+    }
+    return Math.min(limit, SAFETY_DEFAULTS.WARMUP_DAILY_LIMIT);
+  }
   return limit;
 }
 
@@ -82,10 +93,12 @@ export function computeSendGate({
   hourlyCount = 0,
   domainAvailableInMs = 0,
   nextSendAtMs = 0,
+  warmupDay = null,
+  bounceRate = 0,
 } = {}) {
   const nowMs = Number(now);
 
-  if (dailyCount >= effectiveDailyLimit(campaign)) {
+  if (dailyCount >= effectiveDailyLimit(campaign, { warmupDay, bounceRate })) {
     return {
       allowed: false,
       reason: SEND_GATE_REASONS.DAILY_LIMIT,
