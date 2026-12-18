@@ -55,7 +55,7 @@ No external API is called in Phase 1. Postgres and Redis run locally in Docker. 
 |---|---|---|---|---|---|
 | Resend | Send campaign mail | Coldfire API key | `RESEND_API_KEY`, `MAIL_FROM`, `EMAIL_WEBHOOK_SECRET` | worker (send), web (`/api/webhooks/mail`) | Phase 5 |
 | OpenAI (or Gemini / Claude) | Write personal drafts | API key | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | worker only | Phase 6 |
-| Domain + DNS | Sender domain, SPF, DKIM, DMARC | none (DNS records) | none (domain in `MAIL_FROM`, `APP_URL` in prod) | DNS gate screen in web, mail auth | Phase 5 / 8 |
+| Domain + DNS | Sender domain, SPF, DKIM, DMARC | none (DNS records) | `MAIL_FROM`, optional `DNS_DKIM_SELECTOR` (web + worker) | DNS gate screen in web (`/domain`), mail auth | Phase 8 |
 | Managed Postgres (Neon or Supabase) | Production database | DB connection string | `DATABASE_URL` | web + worker | before deploy |
 | Managed Redis (Upstash or Railway) | Production queue | Redis URL | `REDIS_URL` | web + worker | before deploy |
 | S3 storage (Cloudflare R2 or AWS S3) | Resume PDF storage | Access key + secret | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | web only | Phase 3 |
@@ -108,6 +108,16 @@ Rules for keys:
 - New queue `q-followup`: one delayed check 4 days after a first mail sends. One short follow-up at most. Human replies cancel it; `AUTO_REPLY` does not. `NO` or an opt-out reply suppresses the address.
 - New `/replies` screen and APIs `GET /api/replies`, `PATCH /api/replies/[id]`, `PATCH /api/messages/[id]/follow-up`. No external IMAP call was made in tests.
 - Run `npm run smoke:phase7` (49 checks, dev server running) and `npm run smoke:worker` (99 checks, worker stopped).
+
+## Update after Phase 8
+
+- Hardening, DNS gate screen, warm-up ramp and the end-to-end test are live. Details: [PHASE_8_HARDENING.md](PHASE_8_HARDENING.md).
+- New `/domain` screen and `GET /api/domains/[domain]/check`: checks SPF, DKIM and DMARC with Node's built-in DNS resolver. No new external API or key. Web reads `MAIL_FROM` (domain only) and optional `DNS_DKIM_SELECTOR` (default `resend`).
+- Warm-up is now a ramp: day 1 = 10/day, then +10/day up to the campaign daily limit; bounce over 2% holds at 10/day. Starts at the first sent mail.
+- Live send route blocks when the DNS gate fails. Test mode skips DNS and still rewrites every recipient to `TEST_INBOX`.
+- CI workflow `.github/workflows/ci.yml`: lint, tests, build, secret scan, audit. Threat model: `docs/threat-model.md`. ADR 0003: warm-up ramp and DNS gate.
+- Run `npm run smoke:phase8` (48 checks, dev server + worker, test mode) and `npm run smoke:worker` (103 checks, worker stopped).
+- Not done: real DNS pass, real Resend/OpenAI/IMAP calls (keys empty), browser visual check of `/domain`.
 
 ## Phase 1 verification
 

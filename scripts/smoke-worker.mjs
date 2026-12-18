@@ -15,6 +15,7 @@ import IORedis from "ioredis";
 import { DelayedError, Queue, Worker } from "bullmq";
 import { prisma } from "@coldfire/db";
 import {
+  DAY_MS,
   FOLLOWUP_DELAY_DAYS,
   SEND_GATE_REASONS,
   SEND_MAX_ATTEMPTS,
@@ -76,7 +77,9 @@ let campaign2Id = null;
 let campaign3Id = null;
 let campaign7Id = null;
 let campaign8Id = null;
-const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io", "live.io", "reply.io", "follow.io"];
+let campaign9Id = null;
+let campaign10Id = null;
+const domains = ["acme.com", "beta.io", "gamma.org", "delta.com", "zeta.io", "one.io", "two.io", "live.io", "reply.io", "follow.io", "warm.io", "warm2.io", "warm3.io", "warm4.io"];
 
 async function cleanupRedis() {
   const patterns = [];
@@ -94,6 +97,12 @@ async function cleanupRedis() {
   }
   if (campaign8Id) {
     patterns.push(`rl:day:${campaign8Id}:*`, `rl:gap:${campaign8Id}`);
+  }
+  if (campaign9Id) {
+    patterns.push(`rl:day:${campaign9Id}:*`, `rl:gap:${campaign9Id}`);
+  }
+  if (campaign10Id) {
+    patterns.push(`rl:day:${campaign10Id}:*`, `rl:gap:${campaign10Id}`);
   }
   if (userId) patterns.push(`rl:mailbox:${userId}:*`);
   for (const domain of domains) patterns.push(`rl:domain:${domain}`);
@@ -885,6 +894,122 @@ async function main() {
   check("send: schedules one delayed follow-up check", [schedResult.action, scheduledChecks.length, scheduledChecks[0]?.messageId], ["sent", 1, msgS.id]);
   check("send: follow-up delay is 4 days", dueDelta, FOLLOWUP_DELAY_DAYS * 24 * 3600 * 1000);
   check("send: follow-up schedule call gets the same delay", scheduledChecks[0]?.delayMs, FOLLOWUP_DELAY_DAYS * 24 * 3600 * 1000);
+
+  // 13. Phase 8: warm-up ramp (day 3 cap, bounce hold) and warm-up start date.
+  const campaign9 = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke warmup ramp ${stamp}`,
+      status: "SENDING",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: true,
+      warmupStartedAt: new Date(nowValue - 2 * DAY_MS),
+    },
+    select: { id: true },
+  });
+  campaign9Id = campaign9.id;
+  const wContacts = {};
+  for (const [key, email] of [
+    ["w1", "w1@warm.io"],
+    ["w2", "w2@warm2.io"],
+    ["w3", "w3@warm3.io"],
+  ]) {
+    wContacts[key] = await prisma.contact.create({
+      data: { campaignId: campaign9Id, email, name: `Warm ${key}`, status: "VALID" },
+      select: { id: true, email: true, name: true },
+    });
+  }
+  async function makeWarmMessage(contact, suffix) {
+    const mail = buildTestMail({ profile, contact });
+    return prisma.message.create({
+      data: {
+        campaignId: campaign9Id,
+        contactId: contact.id,
+        userId,
+        subject: mail.subject,
+        body: mail.text,
+        status: "QUEUED",
+        idempotencyKey: `smoke:${campaign9Id}:${contact.id}:${suffix}`,
+      },
+      select: { id: true },
+    });
+  }
+  // Create every message first, so the campaign stays SENDING while checks run.
+  const w1Msg = await makeWarmMessage(wContacts.w1, "w1");
+  const w2Msg = await makeWarmMessage(wContacts.w2, "w2");
+  const w3Msg = await makeWarmMessage(wContacts.w3, "w3");
+
+  await cleanupRedis();
+  const day9Key = `rl:day:${campaign9Id}:${new Date(nowValue).toISOString().slice(0, 10)}`;
+  await redis.set(day9Key, "24");
+  const w1Send = await processSendJob({ data: { messageId: w1Msg.id } });
+  check("warm-up day 3 allows mail under the raised cap", w1Send.action, "sent");
+  await redis.del(gapKey, "rl:domain:warm2.io");
+  const w2Blocked = await processSendJob({ data: { messageId: w2Msg.id } });
+  check("warm-up day 3 cap holds at the campaign daily limit", [w2Blocked.action, w2Blocked.reason], ["delayed", SEND_GATE_REASONS.DAILY_LIMIT]);
+
+  // Bounce rate is 1 of 2 (50%), over 2%: the warm-up cap holds at 10.
+  const bouncedContact = await prisma.contact.create({
+    data: { campaignId: campaign9Id, email: "wbounce@warm3.io", name: "Warm Bounce", status: "VALID" },
+    select: { id: true },
+  });
+  const bouncedMail = buildTestMail({ profile, contact: { name: "Warm Bounce" } });
+  await prisma.message.create({
+    data: {
+      campaignId: campaign9Id,
+      contactId: bouncedContact.id,
+      userId,
+      subject: bouncedMail.subject,
+      body: bouncedMail.text,
+      status: "BOUNCED",
+      sentAt: new Date(nowValue),
+      idempotencyKey: `smoke:${campaign9Id}:bounced:${stamp}`,
+    },
+  });
+  await redis.set(day9Key, "10");
+  await redis.del(gapKey, "rl:domain:warm3.io");
+  const w3Hold = await processSendJob({ data: { messageId: w3Msg.id } });
+  check("warm-up cap holds at 10 when bounce is over 2%", [w3Hold.action, w3Hold.reason], ["delayed", SEND_GATE_REASONS.DAILY_LIMIT]);
+
+  // First sent mail starts day 1 of warm-up.
+  const campaign10 = await prisma.campaign.create({
+    data: {
+      userId,
+      name: `Worker smoke warmup start ${stamp}`,
+      status: "SENDING",
+      dailyLimit: 25,
+      gapMinSeconds: 120,
+      gapMaxSeconds: 300,
+      perDomainGapSeconds: 60,
+      warmup: true,
+    },
+    select: { id: true },
+  });
+  campaign10Id = campaign10.id;
+  const w4 = await prisma.contact.create({
+    data: { campaignId: campaign10Id, email: "w4@warm4.io", name: "Warm Four", status: "VALID" },
+    select: { id: true, email: true, name: true },
+  });
+  const w4Mail = buildTestMail({ profile, contact: w4 });
+  const w4Msg = await prisma.message.create({
+    data: {
+      campaignId: campaign10Id,
+      contactId: w4.id,
+      userId,
+      subject: w4Mail.subject,
+      body: w4Mail.text,
+      status: "QUEUED",
+      idempotencyKey: `smoke:${campaign10Id}:${w4.id}`,
+    },
+    select: { id: true },
+  });
+  await cleanupRedis();
+  const w4Send = await processSendJob({ data: { messageId: w4Msg.id } });
+  const started = await prisma.campaign.findUnique({ where: { id: campaign10Id }, select: { warmupStartedAt: true } });
+  check("first sent mail starts warm-up day 1", [w4Send.action, started?.warmupStartedAt?.getTime() ?? null], ["sent", nowValue]);
 
   console.log("----");
   console.log(`PASS=${pass} FAIL=${failn} (user: worker-smoke-${stamp}@example.com)`);

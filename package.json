@@ -24,6 +24,7 @@
     "smoke:phase5": "bash scripts/smoke-phase5.sh",
     "smoke:phase6": "bash scripts/smoke-phase6.sh",
     "smoke:phase7": "bash scripts/smoke-phase7.sh",
+    "smoke:phase8": "bash scripts/smoke-phase8.sh",
     "secrets": "bash scripts/check-secrets.sh"
   },
   "engines": {

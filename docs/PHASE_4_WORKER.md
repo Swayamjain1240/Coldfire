@@ -7,7 +7,7 @@ Phase 4 goal: the worker sends queued mail through the safety rules, in test mod
 - **BullMQ queue** named `q-send` on Redis. Queue names cannot hold `:` in BullMQ 6, so Redis keys are `bull:q-send:*`. The web app only adds jobs. It never sends mail.
 - **Worker** (`apps/worker`): one job = one queued message. It runs on its own (`npm run worker`). It loads the root `.env`, logs JSON lines and stops cleanly on SIGINT/SIGTERM.
 - **Safety rules** live in `packages/core/src/safety.js` and run before every send:
-  - Daily limit per campaign: 25 by default. Warm-up mode caps it at 10/day.
+  - Daily limit per campaign: 25 by default. Warm-up starts at 10/day on day 1 and adds 10/day up to the campaign limit (Phase 8); bounce over 2% holds it at 10.
   - Hourly cap per mailbox: 30 mails.
   - Random gap between mails in a campaign: 120-300 s.
   - One mail per recipient domain per 60 s.

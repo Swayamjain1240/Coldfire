@@ -13,7 +13,7 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 | 5 | Live sending, webhook, dashboard | Done |
 | 6 | AI writing, checks, preview/approve | Done |
 | 7 | Reply detection, labels, follow-up | Done |
-| 8 | Hardening, DNS gate, warm-up, real test | Not started |
+| 8 | Hardening, DNS gate, warm-up, real test | Done |
 
 ## Phase 1 wrap-up (2026-12-15)
 
@@ -215,6 +215,34 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - Mailbox owner mapping uses a `Mailbox` row or user account with email = `IMAP_USER`. No mailbox connect UI yet.
 - Reply labels use keyword rules, not AI. Unclear replies stay in `UNCLEAR` for human review.
 
+## Phase 8 wrap-up (2026-12-18)
+
+**Done**
+- Schema/migration `20261218160000_phase8_domain_warmup`: `Campaign.warmupStartedAt`, `DomainCheck` table; additive only.
+- `packages/core/src/warmup.js`: day 1 = 10/day, +10/day up to the campaign limit (max 50), cap holds at 10 when bounce is over 2%. `effectiveDailyLimit` and `computeSendGate` take `warmupDay` and `bounceRate`; old callers unchanged.
+- `packages/core/src/dns.js`: domain check (real domain, no free mail), SPF check (provider mechanism, no allow-all), DKIM check (TXT public key or CNAME), DMARC check (policy + `rua`), `checkDnsGate`, `dnsRecordGuide`.
+- Web: `apps/web/src/lib/dns-check.js` reads public TXT/CNAME with Node's built-in resolver (no new external API or key, 3 s timeout, one try, validated domain only); `GET /api/domains/[domain]/check` (auth, 20/min per user, per-user cache, audit `DOMAIN_CHECKED`); `/domain` screen and nav link; live send route calls the DNS gate when `MAIL_TEST_MODE=false` and returns 400 with audit `CAMPAIGN_SEND_BLOCKED_DNS`; test mode skips DNS.
+- Worker: warm-up day from `warmupStartedAt`, sets it on the first sent mail, passes day and bounce rate into the send gate; logs `warmupDay` on delay.
+- Campaign Limits tab and `GET /api/campaigns/[id]` show warm-up day and cap; form hint updated.
+- Hardening: `.github/workflows/ci.yml` (lint, tests, build, secret scan, audit), `docs/threat-model.md`, ADR 0003; `.env.example` adds `DNS_DKIM_SELECTOR`; web env reads `MAIL_FROM` and `DNS_DKIM_SELECTOR`.
+- Tests: `packages/core/test/warmup.test.js` (5), `packages/core/test/dns.test.js` (6), `apps/web/src/lib/dns-check.test.js` (6); `scripts/smoke-worker.mjs` warm-up ramp section (103 total); `scripts/smoke-phase8.sh` end-to-end test in test mode (48 checks, `npm run smoke:phase8`).
+- Docs: `docs/PHASE_8_HARDENING.md` (with rule 22 DNS notice and live test checklist), threat model, ADR 0003, README, setup guide, Phase 4 warm-up line, standards audit row, this file.
+
+**Checks**
+- `npm run lint`: pass.
+- `npm test`: 124 pass, 0 fail.
+- `npm run build`: pass (new routes `/domain`, `/api/domains/[domain]/check`).
+- `npm run smoke:worker`: 103 pass, 0 fail (worker stopped).
+- `npm run smoke:phase8`: 48 pass, 0 fail (dev server + worker, test mode, offline writer, capture transport). Covers DNS gate API guards and `example.invalid` fail, domain page and nav, campaign warm-up start/cap, drafts + approve-all, approved send to `TEST_INBOX`, signed delivered/opened webhook, reply label + follow-up stop, dashboard.
+- Regressions: `smoke:auth` 37, `smoke:phase3` 59, `smoke:phase4` 34, `smoke:phase5` 49, `smoke:phase6` 84, `smoke:phase7` 49: all pass.
+- `bash scripts/check-secrets.sh`: clean. `npm audit`: 0 vulnerabilities.
+
+**Not checked / not done**
+- No real DNS pass: local `MAIL_FROM` is `hello@example.com`; pass path checked with a fake resolver in unit tests. The check API was tested with `example.invalid` (expected fail).
+- No real Resend send, OpenAI call or IMAP read: keys are empty. No real HR address was used. The live DNS block was tested by unit tests (`checkSenderDomainGate`), not against a live-mode server.
+- No browser visual check of `/domain` or the warm-up text on the Limits tab. One-viewport fit is by CSS only.
+- Account delete route and admin panel are still open items (see threat model).
+
 ## Commit log (main)
 
 - Phase 0 (repo baseline): `1c40ed0` docs, `b1c8f4f` README+gitignore, `4f5c89c` standards+ADR, `7923e0b` secret scan.
@@ -226,3 +254,4 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - Audit fix: `f85e323` override vulnerable Prisma tooling deps and load root env in web.
 - Phase 6: `5d4f233` AI writer package + mail checks + draft states, `a4e7d28` draft generation worker + review APIs + approved send path, final commit: Preview tab, smoke-phase6 + Phase 6 docs.
 - Phase 7: `cd15dec` reply labels/model + follow-up core rules, `b0adaf9` IMAP reply poller + follow-up worker + smoke-worker checks, final commit: Replies screen, reply/follow-up APIs, smoke-phase7 + Phase 7 docs.
+- Phase 8: `4e1c9a3` warm-up ramp + DNS gate rules + migration, `c9e220a` domain gate screen/API + live send gate + worker warm-up + CI, final commit: smoke-phase8 + worker warm-up checks + Phase 8 docs.
