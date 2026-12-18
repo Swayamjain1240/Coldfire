@@ -31,11 +31,12 @@ Needs Node 22+, npm 10+ and Docker Desktop (running). Local Postgres uses host p
 ```bash
 npm install
 cp .env.example .env     # fill values in .env (SESSION_SECRET, ENCRYPTION_KEY)
-docker compose up -d     # local Postgres (5433) + Redis (6379)
-npm run db:migrate       # create tables
-npm run dev              # http://127.0.0.1:3000
-npm run worker           # in a second terminal
+npm start                # starts Docker, migrations, web and worker; open http://127.0.0.1:3000
 ```
+
+`npm start` does all start steps in one command: it starts local Postgres (5433) and Redis (6379) with Docker, applies database migrations, generates the Prisma client, starts the web app at http://127.0.0.1:3000 and starts the worker. It prints `Coldfire is ready at http://127.0.0.1:3000` when the app answers. Press Ctrl+C to stop both. Needs Docker Desktop running and a filled `.env`.
+
+To run the parts by hand: `docker compose up -d`, `npm run db:migrate`, then `npm run dev` (web) and `npm run worker` in a second terminal.
 
 Checks:
 
@@ -45,7 +46,7 @@ npm test                 # unit tests
 npm run build
 npm run smoke:auth       # 37 auth/security checks against the dev server
 npm run smoke:phase3     # 59 profile/campaign/import checks
-npm run smoke:worker     # 103 queue/worker/safety/draft/reply/follow-up/warm-up checks (worker stopped)
+npm run smoke:worker     # 107 queue/worker/safety/draft/reply/follow-up/warm-up/do-not-contact checks (worker stopped)
 npm run smoke:phase4     # test-send API + worker + outbox (server and worker running)
 npm run smoke:phase5     # send API + signed webhook + dashboard (server and worker running)
 npm run smoke:phase6     # drafts, checks, edit, approve, approved send (server + worker, empty AI_API_KEY)

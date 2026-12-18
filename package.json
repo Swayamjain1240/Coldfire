@@ -11,7 +11,8 @@
   "scripts": {
     "dev": "npm run dev --workspace @coldfire/web",
     "build": "npm run build --workspace @coldfire/web",
-    "start": "npm run start --workspace @coldfire/web",
+    "start": "node scripts/start.mjs",
+    "start:web": "npm run start --workspace @coldfire/web",
     "worker": "npm run start --workspace @coldfire/worker",
     "db:generate": "npm run generate --workspace @coldfire/db",
     "db:migrate": "npm run migrate --workspace @coldfire/db",
