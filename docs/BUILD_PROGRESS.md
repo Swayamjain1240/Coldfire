@@ -12,7 +12,7 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 | 4 | Queue, worker, safety limits (test mode) | Done |
 | 5 | Live sending, webhook, dashboard | Done |
 | 6 | AI writing, checks, preview/approve | Done |
-| 7 | Reply detection, labels, follow-up | Next |
+| 7 | Reply detection, labels, follow-up | Done |
 | 8 | Hardening, DNS gate, warm-up, real test | Not started |
 
 ## Phase 1 wrap-up (2026-12-15)
@@ -186,6 +186,35 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - `apps/web/next.config.mjs` now loads the monorepo root `.env` with `process.loadEnvFile` (existing env vars win), so the web app keeps one env file with the worker after a clean install.
 - Checks: `npm audit` and `npm audit --omit=dev` 0 vulnerabilities; `prisma generate`, `validate`, `migrate status` pass; `npm run lint`, `npm test` (78), `npm run build` pass; all smoke suites pass (37/59/44/34/49); secret scan clean.
 
+## Phase 7 wrap-up (2026-12-18)
+
+**Done**
+- Schema/migration `20261218120000_phase7_replies`: `Reply` table, `ReplyLabel` enum, message reply/follow-up fields, event types `REPLY_LABELED`, `FOLLOWUP_QUEUED`, `FOLLOWUP_CANCELLED`, `FOLLOWUP_DISABLED`.
+- `packages/core/src/replies.js`: auto-reply detection (headers + text), opt-out words, 5-label classifier (`INTERESTED`, `NOT_NOW`, `NO`, `AUTO_REPLY`, `UNCLEAR`), follow-up mail builder that passes mail checks, follow-up eligibility rule (max two mails), reply address parser; zod schemas for label update, reply list and follow-up stop; unit tests.
+- Worker: read-only IMAP adapter (`imapflow` + `mailparser`, `IMAP_*` worker only), reply poller loop (3 min, off when `IMAP_*` empty), reply processor (dedupe by unique externalKey, unknown sender ignored, auto-reply keeps follow-up, human reply marks `REPLIED` + stops pending follow-ups, `NO`/opt-out suppresses address), follow-up processor and `q-followup` queue (4-day delayed check, one short follow-up through normal `q-send` safety limits, no third mail), send processor schedules the delayed check.
+- Web: `GET /api/replies`, `PATCH /api/replies/[id]`, `PATCH /api/messages/[id]/follow-up`; `/replies` screen with Replies and Follow-ups tabs, label filter, label save, stop follow-up; Replies nav link. All APIs check auth, CSRF, owner, zod input, rate limit and write audit rows.
+- Tests: `packages/core/test/replies.test.js` (8), 3 new worker env tests, Phase 7 section in `scripts/smoke-worker.mjs` (99 total checks), `scripts/smoke-phase7.sh` (49 checks, `npm run smoke:phase7`).
+- Docs: `docs/PHASE_7_REPLIES.md` (with rule 22 IMAP notice), README, setup guide, this file, standards audit row, `.env.example` IMAP note.
+
+**Checks**
+- `npm run lint`: pass.
+- `npm test`: 107 pass, 0 fail.
+- `npm run build`: pass (new routes `/replies`, `/api/replies`, `/api/replies/[id]`, `/api/messages/[id]/follow-up`).
+- `npm run smoke:worker`: 99 pass, 0 fail.
+- `npm run smoke:phase7`: 49 pass, 0 fail (dev server). Covers list guards, label filter, pagination guards, owner isolation, page and nav, relabel to NO + suppression + follow-up stop, label save, stop follow-up guards and effect.
+- `npm run smoke:auth` 37, `smoke:phase3` 59, `smoke:phase4` 34, `smoke:phase5` 49, `smoke:phase6` 84: all pass.
+- `bash scripts/check-secrets.sh`: clean. `npm audit`: 0 vulnerabilities.
+
+**Fixes during tests**
+- Smoke script expected 403 for an unauthenticated GET; route returns 401. Test now expects 401.
+- Smoke script relabel test cancels Riya's pending follow-up before the stop-route test; the pending follow-up is requeued to test the stop route directly.
+
+**Not checked / not done**
+- No real IMAP mailbox was connected: `IMAP_*` are empty. The real `imapflow` adapter was not run live; the poller logic, dedupe, classification, follow-up and send scheduling are checked with injected/fake IMAP messages against local Postgres.
+- No visual browser check of the `/replies` screen. One-viewport fit is by CSS only (lists scroll inside the panel).
+- Mailbox owner mapping uses a `Mailbox` row or user account with email = `IMAP_USER`. No mailbox connect UI yet.
+- Reply labels use keyword rules, not AI. Unclear replies stay in `UNCLEAR` for human review.
+
 ## Commit log (main)
 
 - Phase 0 (repo baseline): `1c40ed0` docs, `b1c8f4f` README+gitignore, `4f5c89c` standards+ADR, `7923e0b` secret scan.
@@ -196,3 +225,4 @@ Rule: each phase gets 2-3 meaningful commits, pushed to `main`. Each phase ends 
 - Phase 5: `8e2d03d` signed mail webhook + event handling + shared health check, `492754a` batch send API + Limits tab send button + live-mode worker checks, final commit: dashboard send stats, smoke-phase5 + Phase 5 docs.
 - Audit fix: `f85e323` override vulnerable Prisma tooling deps and load root env in web.
 - Phase 6: `5d4f233` AI writer package + mail checks + draft states, `a4e7d28` draft generation worker + review APIs + approved send path, final commit: Preview tab, smoke-phase6 + Phase 6 docs.
+- Phase 7: `cd15dec` reply labels/model + follow-up core rules, `b0adaf9` IMAP reply poller + follow-up worker + smoke-worker checks, final commit: Replies screen, reply/follow-up APIs, smoke-phase7 + Phase 7 docs.

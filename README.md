@@ -2,7 +2,7 @@
 
 Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses and upload your resume. The agent writes one personal mail per contact and sends them slowly and safely. A dashboard shows sent, delivered, opened, replied and bounced mail.
 
-**Status:** Phase 6 done (AI writing, mail checks, preview/approve). Test mode stays on by default: every mail goes to your `TEST_INBOX` until you set `MAIL_TEST_MODE=false` and add `RESEND_API_KEY`. With `AI_API_KEY` empty, the worker uses the local offline writer and no external AI API is called. Phase 7 (reply detection, labels, follow-up) starts next.
+**Status:** Phase 7 done (IMAP reply detection, labels, follow-up stop and one 4-day follow-up). Test mode stays on by default: every mail goes to your `TEST_INBOX` until you set `MAIL_TEST_MODE=false` and add `RESEND_API_KEY`. With `AI_API_KEY` empty, the worker uses the local offline writer and no external AI API is called. With `IMAP_*` empty, reply polling is off and no mailbox is read. Phase 8 (hardening, DNS gate, warm-up, real test) starts next.
 
 ## Design docs
 
@@ -17,6 +17,7 @@ Coldfire is a bulk personalized outreach app. You paste 1000+ email addresses an
 - [Phase 4 queue, worker and safety limits](docs/PHASE_4_WORKER.md)
 - [Phase 5 live sending, webhook and dashboard](docs/PHASE_5_LIVE_SEND.md)
 - [Phase 6 AI writing, checks and preview/approve](docs/PHASE_6_AI.md)
+- [Phase 7 reply detection, labels and follow-up](docs/PHASE_7_REPLIES.md)
 - [Build progress](docs/BUILD_PROGRESS.md)
 
 ## Local setup
@@ -40,10 +41,11 @@ npm test                 # unit tests
 npm run build
 npm run smoke:auth       # 37 auth/security checks against the dev server
 npm run smoke:phase3     # 59 profile/campaign/import checks
-npm run smoke:worker     # 63 queue/worker/safety/draft checks (worker stopped)
+npm run smoke:worker     # 99 queue/worker/safety/draft/reply/follow-up checks (worker stopped)
 npm run smoke:phase4     # test-send API + worker + outbox (server and worker running)
 npm run smoke:phase5     # send API + signed webhook + dashboard (server and worker running)
 npm run smoke:phase6     # drafts, checks, edit, approve, approved send (server + worker, empty AI_API_KEY)
+npm run smoke:phase7     # reply list, labels, suppression, follow-up stop, /replies page (server)
 npm run secrets          # scan tree + git history for secrets
 ```
 
@@ -63,12 +65,12 @@ apps/web          Next.js 16 (JavaScript) + Tailwind CSS 4
   src/app         screens: /, /signin, /signup, /dashboard, /profile, /campaigns + API routes + /api/webhooks/mail
   src/proxy.js    route guard, nonce CSP, CSRF cookie, CORS allow list
   src/lib         env, session, csrf, rate limit, password, audit, api helper, storage
-apps/worker       Node.js BullMQ worker (queues q-send and q-generate, safety limits, test mode)
+apps/worker       Node.js BullMQ worker (queues q-send, q-generate and q-followup, IMAP reply poller, safety limits, test mode)
 packages/db       Prisma schema + client + migrations
-packages/core     shared pure rules: states, limits, validators, cleaner, http helpers
+packages/core     shared pure rules: states, limits, validators, cleaner, checks, reply rules, http helpers
 packages/mailer   mailer adapter: test-mode wrapper, capture outbox, Resend live send
 packages/ai       AI writer (offline + OpenAI), prompts; checks live in packages/core/src/checks.js
-scripts/          design doc builders, secret scan, smoke tests (auth, phase 3, worker, phase 4, phase 5, phase 6)
+scripts/          design doc builders, secret scan, smoke tests (auth, phase 3, worker, phase 4, phase 5, phase 6, phase 7)
 docs/             design PDF, standards, ADRs, phase docs, progress
 ```
 
@@ -89,7 +91,7 @@ docs/             design PDF, standards, ADRs, phase docs, progress
 4. Queue, worker and safety limits (test mode)
 5. Live sending, webhook and dashboard
 6. AI writing, checks and preview/approve
-7. Reply detection, labels and follow-up
+7. Reply detection, labels and follow-up (done)
 8. Hardening, DNS gate screen, warm-up and real test
 
 ## Safety rules

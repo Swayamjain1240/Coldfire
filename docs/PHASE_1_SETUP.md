@@ -101,6 +101,14 @@ Rules for keys:
 - New queue `q-generate` in the worker. New campaign **Preview** tab: write drafts, edit, approve, regenerate. Send on the Limits tab queues approved drafts first.
 - Run `npm run smoke:phase6` (84 checks, server + worker running, `AI_API_KEY` empty).
 
+## Update after Phase 7
+
+- Reply detection, labels, opt-out handling and follow-ups are live. Details: [PHASE_7_REPLIES.md](PHASE_7_REPLIES.md).
+- Worker-only IMAP vars: `IMAP_HOST`, `IMAP_PORT` (default 993), `IMAP_USER`, `IMAP_PASSWORD` (mailbox app password). Empty vars mean reply polling is off and no mailbox is read. The poller opens INBOX read-only and never marks mail read.
+- New queue `q-followup`: one delayed check 4 days after a first mail sends. One short follow-up at most. Human replies cancel it; `AUTO_REPLY` does not. `NO` or an opt-out reply suppresses the address.
+- New `/replies` screen and APIs `GET /api/replies`, `PATCH /api/replies/[id]`, `PATCH /api/messages/[id]/follow-up`. No external IMAP call was made in tests.
+- Run `npm run smoke:phase7` (49 checks, dev server running) and `npm run smoke:worker` (99 checks, worker stopped).
+
 ## Phase 1 verification
 
 | Check | Result |
