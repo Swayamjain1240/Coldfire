@@ -23,7 +23,8 @@ try {
 }
 
 const BASE = process.env.APP_URL || "http://127.0.0.1:3000";
-const ORIGIN = BASE;
+// BENCH_ORIGIN overrides the Origin header (for a local production build with an https APP_URL).
+const ORIGIN = process.env.BENCH_ORIGIN || BASE;
 const JSON_ONLY = process.argv.includes("--json");
 const stamp = Date.now();
 const email = `bench-${stamp}@example.com`;

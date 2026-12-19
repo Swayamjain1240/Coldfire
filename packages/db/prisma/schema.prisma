@@ -154,6 +154,7 @@ model Campaign {
 
   @@index([userId])
   @@index([status])
+  @@index([userId, createdAt, id])
 }
 
 model Contact {
@@ -171,6 +172,7 @@ model Contact {
 
   @@unique([campaignId, email])
   @@index([campaignId, status])
+  @@index([campaignId, createdAt, id])
 }
 
 model Message {
@@ -209,6 +211,8 @@ model Message {
   @@index([providerMessageId])
   @@index([followUpDueAt])
   @@index([userId, isFollowUp])
+  @@index([campaignId, createdAt])
+  @@index([userId, isFollowUp, followUpDueAt])
 }
 
 model Event {

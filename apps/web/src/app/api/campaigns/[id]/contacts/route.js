@@ -12,22 +12,24 @@ export const GET = route(
       throw new AppError(ERROR_CODES.NOT_FOUND, "Campaign not found.");
     }
 
-    const campaign = await prisma.campaign.findFirst({
-      where: { id, userId: user.id },
-      select: { id: true },
-    });
+    const { limit, cursor } = parseListParams(request);
+    // Run the owner check and the page query together. The page is dropped if the owner check fails.
+    const [campaign, rows] = await Promise.all([
+      prisma.campaign.findFirst({
+        where: { id, userId: user.id },
+        select: { id: true },
+      }),
+      prisma.contact.findMany({
+        where: { campaignId: id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: limit + 1,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, email: true, name: true, company: true, status: true, createdAt: true },
+      }),
+    ]);
     if (!campaign) {
       throw new AppError(ERROR_CODES.NOT_FOUND, "Campaign not found.");
     }
-
-    const { limit, cursor } = parseListParams(request);
-    const rows = await prisma.contact.findMany({
-      where: { campaignId: campaign.id },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: limit + 1,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, email: true, name: true, company: true, status: true, createdAt: true },
-    });
 
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;

@@ -148,7 +148,7 @@ Latency and throughput check (web app running, no worker needed):
 npm run bench            # real p50/p95/p99 and req/s for 3 routes; see docs/BENCHMARKS.md
 ```
 
-The bench script creates one fake user with 200 fake contacts, then deletes it. It stays under the rate limits.
+The bench script creates one fake user with 200 fake contacts, then deletes it. It stays under the rate limits. It also runs on a production build; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 Tip: clear Redis rate-limit keys (`rl:*`) before a smoke run if a previous run hit a limit. The smoke tests use the local development database only.
 

@@ -31,22 +31,36 @@ export default async function CampaignPage({ params }) {
   });
   if (!row) notFound();
 
-  const draftRows = await prisma.message.findMany({
-    where: {
-      campaignId: row.id,
-      status: { in: ["DRAFT", "NEEDS_REVIEW", "APPROVED"] },
-    },
-    orderBy: [{ createdAt: "desc" }],
-    take: 12,
-    select: {
-      id: true,
-      status: true,
-      subject: true,
-      body: true,
-      lastError: true,
-      contact: { select: { email: true, name: true, company: true } },
-    },
-  });
+  const [draftRows, messages] = await Promise.all([
+    prisma.message.findMany({
+      where: {
+        campaignId: row.id,
+        status: { in: ["DRAFT", "NEEDS_REVIEW", "APPROVED"] },
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: 12,
+      select: {
+        id: true,
+        status: true,
+        subject: true,
+        body: true,
+        lastError: true,
+        contact: { select: { email: true, name: true, company: true } },
+      },
+    }),
+    prisma.message.findMany({
+      where: { campaignId: row.id },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: {
+        id: true,
+        status: true,
+        subject: true,
+        lastError: true,
+        contact: { select: { email: true } },
+      },
+    }),
+  ]);
   const drafts = draftRows.map((draft) => ({
     id: draft.id,
     status: draft.status,
@@ -57,19 +71,6 @@ export default async function CampaignPage({ params }) {
     contactName: draft.contact.name,
     contactCompany: draft.contact.company,
   }));
-
-  const messages = await prisma.message.findMany({
-    where: { campaignId: row.id },
-    orderBy: { createdAt: "desc" },
-    take: 6,
-    select: {
-      id: true,
-      status: true,
-      subject: true,
-      lastError: true,
-      contact: { select: { email: true } },
-    },
-  });
 
   const warmupDay = row.warmup ? warmupDayNumber(row.warmupStartedAt) : null;
   const warmupCap = row.warmup ? effectiveDailyLimit(row, { warmupDay }) : null;

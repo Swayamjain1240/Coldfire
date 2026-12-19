@@ -22,6 +22,7 @@ This page checks Coldfire against ten common review points. It lists what exists
 - AI requests already had a 20 s timeout. **New in this pass:** Resend requests now abort after 15 s (`timeoutMs` on `createResendMailer`) and map to a retryable `MailProviderError`. Added a unit test for the timeout path.
 - IMAP uses a 30 s socket timeout. Follow-up jobs and replies use unique keys to avoid duplicates.
 - Worker shutdown closes queues, Redis and Prisma.
+- **New in this pass:** the worker runs the per-user suppression check and the global do-not-contact check in one parallel step.
 
 ## 4. Security — authentication and document permissions
 
@@ -32,11 +33,12 @@ This page checks Coldfire against ten common review points. It lists what exists
 
 ## 5. Performance — p50, p95, p99 and throughput
 
-- **New in this pass:** `scripts/bench.mjs` (`npm run bench`) measures real latency percentiles and throughput for three routes against the running local app.
-- Real results on this machine are in [BENCHMARKS.md](BENCHMARKS.md): p50 127 ms for `/api/health` and `/api/auth/me`, 314 ms for a 50-row contact page with 200 contacts, 31 to 38 req/s on the local dev server.
+- **New in this pass:** `scripts/bench.mjs` (`npm run bench`) measures real latency percentiles and throughput for three routes. It now works on a production build too (`BENCH_ORIGIN` for a local https-only check).
+- Real results are in [BENCHMARKS.md](BENCHMARKS.md). Production build on this machine: p50 25 ms for `/api/health` and `/api/auth/me`, 55 ms for a 50-row contact page with 200 contacts, 177 to 198 req/s. Dev server: 32 to 39 req/s.
+- **New in this pass:** the contact list route runs the owner check and the page query together. The campaign detail page loads drafts and recent messages together. This removes one database round trip from each.
+- **New in this pass:** a migration adds composite indexes for list order and pagination (`Contact(campaignId, createdAt, id)`, `Campaign(userId, createdAt, id)`), recent campaign messages (`Message(campaignId, createdAt)`), and pending follow-ups (`Message(userId, isFollowUp, followUpDueAt)`).
 - List routes use cursor pagination with a page size cap, so responses stay small.
-- Hot paths have indexes: message by campaign/status/schedule, contacts by campaign/status, replies by user/date, audit by user/date.
-- Benchmarks are for the local dev server. They are not production numbers.
+- Benchmarks are local numbers. Production load depends on the host, database and mail provider.
 
 ## 6. Scalability — asynchronous ingestion and caching
 
@@ -49,6 +51,7 @@ This page checks Coldfire against ten common review points. It lists what exists
 
 - Worker logs JSON lines with timestamp, level, event, campaign and message ids. No mail body, key or password is logged.
 - API errors log the error code only in production.
+- **New in this pass:** `GET /api/health` sends a `Server-Timing: db;dur=<ms>` header so you can see database time per check (sample: 4.5 ms).
 - Audit log stores actions with user id and selected metadata.
 - Gap: no metrics endpoint, no tracing, and no log shipping. Benchmarks give a repeatable latency baseline.
 

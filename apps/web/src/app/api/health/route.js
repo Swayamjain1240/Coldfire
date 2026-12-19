@@ -5,12 +5,17 @@ import { getClientIp, hashKey } from "@/lib/rate-limit";
 
 export const GET = route(
   async () => {
+    const startedAt = performance.now();
     try {
       await prisma.$queryRaw`SELECT 1`;
     } catch {
       return fail(ERROR_CODES.SERVICE_UNAVAILABLE, "Database is not reachable.");
     }
-    return ok({ status: "ok", db: "up" });
+    const dbMs = (performance.now() - startedAt).toFixed(1);
+    return ok(
+      { status: "ok", db: "up" },
+      { headers: { "Server-Timing": `db;dur=${dbMs}` } },
+    );
   },
   {
     rateLimits: (request) => [

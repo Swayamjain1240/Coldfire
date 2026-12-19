@@ -108,12 +108,20 @@ export function createSendProcessor({
       return { action: "failed", reason: "PROFILE_MISSING" };
     }
 
-    const suppressed = await prisma.suppressionEntry.findUnique({
-      where: {
-        userId_email: { userId: message.userId, email: message.contact.email },
-      },
-      select: { id: true },
-    });
+    const contactEmail = String(message.contact.email ?? "").trim().toLowerCase();
+    const [suppressed, doNotContact] = await Promise.all([
+      prisma.suppressionEntry.findUnique({
+        where: {
+          userId_email: { userId: message.userId, email: message.contact.email },
+        },
+        select: { id: true },
+      }),
+      // Global do-not-contact list (account delete and removals). Never mail these addresses.
+      prisma.doNotContact.findUnique({
+        where: { email: contactEmail },
+        select: { id: true },
+      }),
+    ]);
     if (suppressed) {
       await prisma.message.update({
         where: { id: message.id },
@@ -123,11 +131,6 @@ export function createSendProcessor({
       return { action: "stopped", reason: "SUPPRESSED" };
     }
 
-    // Global do-not-contact list (account delete and removals). Never mail these addresses.
-    const doNotContact = await prisma.doNotContact.findUnique({
-      where: { email: String(message.contact.email ?? "").trim().toLowerCase() },
-      select: { id: true },
-    });
     if (doNotContact) {
       await prisma.message.update({
         where: { id: message.id },
