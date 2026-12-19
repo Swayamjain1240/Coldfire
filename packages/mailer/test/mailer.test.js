@@ -99,6 +99,7 @@ test("resend adapter sends one request with idempotency key", async () => {
   assert.equal(seen.url, "https://api.resend.com/emails");
   assert.equal(seen.init.method, "POST");
   assert.equal(seen.init.redirect, "error");
+  assert.ok(seen.init.signal instanceof AbortSignal, "request has a timeout signal");
   assert.equal(seen.init.headers.Authorization, "Bearer re_test");
   assert.equal(seen.init.headers["Idempotency-Key"], "key-1");
   const body = JSON.parse(seen.init.body);
@@ -137,6 +138,21 @@ test("resend network failure is retryable", async () => {
   await assert.rejects(
     () => mailer.send({ from: "a@b.com", to: "t@e.com", subject: "s", text: "t" }),
     (error) => isRetryableMailError(error) === true && error.retryable === true,
+  );
+});
+
+test("resend request timeout is a retryable provider error", async () => {
+  const mailer = createResendMailer({
+    apiKey: "k",
+    timeoutMs: 10,
+    fetchImpl: async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    },
+  });
+  await assert.rejects(
+    () => mailer.send({ from: "a@b.com", to: "t@e.com", subject: "s", text: "t" }),
+    (error) =>
+      error instanceof MailProviderError && error.status === 0 && isRetryableMailError(error) === true,
   );
 });
 

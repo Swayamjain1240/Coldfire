@@ -27,6 +27,7 @@
     "smoke:phase7": "bash scripts/smoke-phase7.sh",
     "smoke:phase8": "bash scripts/smoke-phase8.sh",
     "smoke:account": "bash scripts/smoke-account.sh",
+    "bench": "node scripts/bench.mjs",
     "secrets": "bash scripts/check-secrets.sh"
   },
   "engines": {

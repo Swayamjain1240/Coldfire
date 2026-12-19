@@ -64,6 +64,7 @@ export function createResendMailer({
   apiKey,
   fetchImpl = fetch,
   endpoint = "https://api.resend.com/emails",
+  timeoutMs = 15000,
 } = {}) {
   if (!apiKey) {
     throw new Error("Resend mailer needs an API key.");
@@ -90,8 +91,10 @@ export function createResendMailer({
             text: mail.text,
           }),
           redirect: "error",
+          signal: AbortSignal.timeout(Math.max(1, Number(timeoutMs) || 15000)),
         });
-      } catch {
+      } catch (error) {
+        if (error instanceof MailProviderError) throw error;
         throw new MailProviderError("Mail provider request failed.", { status: 0, retryable: true });
       }
 

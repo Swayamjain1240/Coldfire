@@ -122,7 +122,7 @@ The unit tests and smoke tests never send real mail and never call an external A
 
 ```bash
 npm run lint
-npm test                 # 127 unit tests
+npm test                 # 128 unit tests
 npm run build
 npm run secrets          # scans tracked files and git history for secret patterns
 npm run smoke:worker     # 107 checks, worker stopped
@@ -141,6 +141,14 @@ Smoke tests need the local stack running (`npm start`) unless noted:
 | `npm run smoke:phase7` | 49 | Web app |
 | `npm run smoke:phase8` | 48 | Web app + worker, test mode |
 | `npm run smoke:account` | 51 | Web app |
+
+Latency and throughput check (web app running, no worker needed):
+
+```bash
+npm run bench            # real p50/p95/p99 and req/s for 3 routes; see docs/BENCHMARKS.md
+```
+
+The bench script creates one fake user with 200 fake contacts, then deletes it. It stays under the rate limits.
 
 Tip: clear Redis rate-limit keys (`rl:*`) before a smoke run if a previous run hit a limit. The smoke tests use the local development database only.
 
@@ -186,6 +194,7 @@ Data folders under `.data/` (gitignored): `.data/outbox` for capture mail, `.dat
 - [Phase 7 reply detection, labels and follow-up](docs/PHASE_7_REPLIES.md)
 - [Phase 8 hardening, DNS gate, warm-up and end-to-end test](docs/PHASE_8_HARDENING.md)
 - [Account delete and do-not-contact list](docs/ACCOUNT_DELETE.md)
+- [Measured benchmarks](docs/BENCHMARKS.md) and [optimization review](docs/OPTIMIZATION.md)
 - ADRs: [0001 Security and quality baseline](docs/adr/0001-security-and-quality-baseline.md), [0002 Prisma tooling overrides](docs/adr/0002-prisma-tooling-dependency-overrides.md), [0003 Warm-up ramp and DNS gate](docs/adr/0003-warmup-ramp-and-dns-gate.md)
 - [Build progress and commit log](docs/BUILD_PROGRESS.md)
 
