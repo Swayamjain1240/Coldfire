@@ -93,7 +93,13 @@ check "message has test idempotency key" "$(printf '%s' "$MSG1" | grep -c "^test
 FIRST_EMAIL="$(psql_q "SELECT c.email FROM \"Message\" m JOIN \"Contact\" c ON c.id=m.\"contactId\" WHERE m.\"campaignId\"='$CID' ORDER BY m.\"createdAt\" ASC LIMIT 1")"
 FIRST_DOMAIN="${FIRST_EMAIL#*@}"
 check "send event written" "$(psql_q "SELECT count(*) FROM \"Event\" e JOIN \"Message\" m ON m.id=e.\"messageId\" WHERE m.\"campaignId\"='$CID' AND e.type='SENT'")" "1"
-check "empty queue completes campaign" "$(psql_q "SELECT status FROM \"Campaign\" WHERE id='$CID'")" "COMPLETED"
+CAMP_STATUS=""
+for _ in $(seq 1 30); do
+  CAMP_STATUS="$(psql_q "SELECT status FROM \"Campaign\" WHERE id='$CID'")"
+  [ "$CAMP_STATUS" = "COMPLETED" ] && break
+  sleep 1
+done
+check "empty queue completes campaign" "$CAMP_STATUS" "COMPLETED"
 check "gap key set for campaign" "$(docker compose exec -T redis redis-cli --scan --pattern "rl:gap:$CID" | wc -l | tr -d ' ')" "1"
 check "domain key set for first contact domain" "$(docker compose exec -T redis redis-cli exists "rl:domain:$FIRST_DOMAIN" | tr -d '\r')" "1"
 check "no real recipient key" "$(docker compose exec -T redis redis-cli exists "rl:domain:$TEST_INBOX" | tr -d '\r')" "0"
